@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Domain\Entities\FreightTable;
+use App\Domain\Entities\Quotation;
 use App\Domain\Repositories\FreightTableRepository;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -47,22 +48,22 @@ class FreightTableController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
-            'carrier_id' => 'required|string',
+            'carrier_id' => 'required|uuid',
             'origin_city' => 'required|string|max:255',
             'validity_start' => 'required|date',
             'validity_end' => 'required|date|after:validity_start',
             'routes' => 'nullable|array',
             'routes.*.city' => 'required|string',
             'routes.*.state' => 'required|string|size:2',
-            'routes.*.deadline' => 'required|integer|min:1',
+            'routes.*.deadline' => 'required|integer|min:1|max:365',
             'weight_ranges' => 'nullable|array',
-            'weight_ranges.*.start' => 'required|numeric|min:0',
-            'weight_ranges.*.end' => 'required|numeric|gt:weight_ranges.*.start',
-            'weight_ranges.*.value' => 'required|numeric|min:0',
+            'weight_ranges.*.start' => 'required|numeric|min:0|max:'.Quotation::MAX_WEIGHT,
+            'weight_ranges.*.end' => 'required|numeric|gt:weight_ranges.*.start|max:'.Quotation::MAX_WEIGHT,
+            'weight_ranges.*.value' => 'required|numeric|min:0|max:'.Quotation::MAX_MONEY,
             'fees' => 'nullable|array',
             'fees.*.type' => 'required|string',
-            'fees.*.value' => 'nullable|numeric|min:0',
-            'fees.*.percentage' => 'nullable|numeric|min:0',
+            'fees.*.value' => 'nullable|numeric|min:0|max:'.Quotation::MAX_MONEY,
+            'fees.*.percentage' => 'nullable|numeric|min:0|max:100',
         ]);
 
         if ($validator->fails()) {

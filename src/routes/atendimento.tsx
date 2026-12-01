@@ -1,0 +1,398 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bot, Copy, Headset, Sparkles, Webhook } from "lucide-react";
+import { toast } from "sonner";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageHeader } from "@/shared/components/molecules/PageHeader";
+import { ChatComposer, ChatThread, SupportChat } from "@/shared/components/organisms/SupportChat";
+import { formatTime, statusLabel, type ChatConversation } from "@/lib/support-chat";
+import { useAuth } from "@/hooks/use-auth";
+import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/atendimento")({
+  head: () => ({ meta: [{ title: "Atendimento · InterlinkedLog" }] }),
+  component: AtendimentoPage,
+});
+
+interface Settings {
+  assistant: { engine: "ia" | "regras"; provider: string | null; model: string | null };
+  webhook: { url: string | null; configured: boolean; secret: string | null; events: string[] };
+}
+
+const providerLabel: Record<string, string> = {
+  openrouter: "OpenRouter",
+  gemini: "Google AI Studio",
+  custom: "API compatível com OpenAI",
+};
+
+/**
+ * Conversas da empresa: o administrador vê todas, assume, responde e devolve
+ * para a IA; o usuário comum vê o próprio histórico.
+ */
+function Conversations() {
+  const queryClient = useQueryClient();
+  const { isAdmin } = useAuth();
+  const [filter, setFilter] = useState<"abertas" | "humano" | "encerrada">(
+    isAdmin ? "humano" : "abertas",
+  );
+  const [selected, setSelected] = useState<string | null>(null);
+
+  const { data: list } = useQuery({
+    queryKey: ["support-conversations"],
+    queryFn: () =>
+      api.get<{ data: ChatConversation[] }>("/support/conversations").then((r) => r.data),
+    refetchInterval: 15000,
+  });
+  const { data: conversation } = useQuery({
+    queryKey: ["support-conversation", selected],
+    enabled: !!selected,
+    queryFn: () =>
+      api.get<{ data: ChatConversation }>(`/support/conversations/${selected}`).then((r) => r.data),
+    refetchInterval: (q) => (q.state.data?.awaiting_reply ? 2500 : 5000),
+  });
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["support-conversations"] });
+    queryClient.invalidateQueries({ queryKey: ["support-conversation", selected] });
+  };
+  const reply = useMutation({
+    mutationFn: (message: string) =>
+      api.post(`/support/conversations/${selected}/reply`, { message }),
+    onSuccess: refresh,
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const setStatus = useMutation({
+    mutationFn: (status: ChatConversation["status"]) =>
+      api.patch(`/support/conversations/${selected}`, { status }),
+    onSuccess: refresh,
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const visible = (list ?? []).filter((c) =>
+    filter === "abertas" ? c.status !== "encerrada" : c.status === filter,
+  );
+  const waitingAdmin = (list ?? []).filter((c) => c.status === "humano").length;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
+      <Card className="border-border/70 shadow-none">
+        <CardContent className="p-0">
+          <div className="flex gap-1 border-b p-2">
+            {(
+              [
+                ["humano", `Aguardando admin${waitingAdmin ? ` (${waitingAdmin})` : ""}`],
+                ["abertas", "Abertas"],
+                ["encerrada", "Encerradas"],
+              ] as const
+            ).map(([key, label]) => (
+              <Button
+                key={key}
+                size="sm"
+                variant={filter === key ? "secondary" : "ghost"}
+                className="h-7 text-xs"
+                onClick={() => setFilter(key)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          <div className="max-h-[32rem] overflow-y-auto">
+            {visible.length === 0 && (
+              <p className="text-muted-foreground p-6 text-center text-sm">Nenhuma conversa.</p>
+            )}
+            {visible.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelected(c.id)}
+                className={cn(
+                  "hover:bg-muted/50 w-full border-b px-3 py-2.5 text-left last:border-0",
+                  selected === c.id && "bg-muted",
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-sm font-medium">
+                    {c.user_name ?? "Usuário removido"}
+                  </span>
+                  <span className="text-muted-foreground shrink-0 text-[10px]">
+                    {formatTime(c.last_message_at)}
+                  </span>
+                </div>
+                <p className="text-muted-foreground mt-0.5 truncate text-xs">
+                  {c.last_message?.body ?? ""}
+                </p>
+                <Badge
+                  variant={c.status === "humano" ? "default" : "secondary"}
+                  className="mt-1 h-4 px-1 text-[10px]"
+                >
+                  {statusLabel[c.status]}
+                </Badge>
+              </button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-border/70 shadow-none">
+        {!conversation ? (
+          <CardContent className="text-muted-foreground flex min-h-[20rem] items-center justify-center text-sm">
+            Selecione uma conversa.
+          </CardContent>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+              <div>
+                <p className="text-sm font-medium">
+                  {conversation.user_name ?? "Usuário removido"}
+                </p>
+                <p className="text-muted-foreground text-xs">
+                  Chat da plataforma · {statusLabel[conversation.status]}
+                </p>
+              </div>
+              {isAdmin && (
+                <div className="flex gap-1.5">
+                  {conversation.status === "ia" && (
+                    <Button size="sm" variant="outline" onClick={() => setStatus.mutate("humano")}>
+                      <Headset className="mr-1 h-3.5 w-3.5" /> Assumir
+                    </Button>
+                  )}
+                  {conversation.status === "humano" && (
+                    <Button size="sm" variant="outline" onClick={() => setStatus.mutate("ia")}>
+                      <Bot className="mr-1 h-3.5 w-3.5" /> Devolver à IA
+                    </Button>
+                  )}
+                  {conversation.status !== "encerrada" && (
+                    <Button size="sm" variant="ghost" onClick={() => setStatus.mutate("encerrada")}>
+                      Encerrar
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+            <ChatThread
+              className="max-h-[28rem] min-h-[16rem]"
+              messages={conversation.messages ?? []}
+              typing={conversation.awaiting_reply}
+              mine="equipe"
+            />
+            {isAdmin && conversation.status !== "encerrada" && (
+              <ChatComposer
+                placeholder="Responder como administrador (a conversa passa para você)"
+                maxLength={4000}
+                disabled={reply.isPending}
+                onSend={(text) => reply.mutateAsync(text)}
+              />
+            )}
+          </>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function CopyField({ value }: { value: string }) {
+  return (
+    <div className="flex gap-2">
+      <Input value={value} readOnly className="font-mono text-xs" />
+      <Button
+        variant="outline"
+        size="icon"
+        aria-label="Copiar"
+        onClick={() => {
+          navigator.clipboard?.writeText(value);
+          toast.success("Copiado");
+        }}
+      >
+        <Copy className="h-4 w-4" />
+      </Button>
+    </div>
+  );
+}
+
+function Configuration({ settings }: { settings: Settings }) {
+  const queryClient = useQueryClient();
+  const [webhookUrl, setWebhookUrl] = useState(settings.webhook.url ?? "");
+  const [newSecret, setNewSecret] = useState<string | null>(null);
+
+  const save = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      api.put<{ data: Settings }>("/support/settings", body).then((r) => r.data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["support-settings"], data);
+      // O segredo inteiro só vem na resposta em que foi gerado.
+      if (data.webhook.secret && !data.webhook.secret.endsWith("…"))
+        setNewSecret(data.webhook.secret);
+      toast.success("Configuração salva.");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const testWebhook = useMutation({
+    mutationFn: () =>
+      api
+        .post<{ data: { ok: boolean; status: number } }>("/support/settings/webhook-test")
+        .then((r) => r.data),
+    onSuccess: (r) =>
+      r.ok
+        ? toast.success(`Webhook respondeu ${r.status}`)
+        : toast.error(r.status ? `Webhook respondeu ${r.status}` : "Sem resposta do webhook"),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const testAi = useMutation({
+    mutationFn: () =>
+      api
+        .post<{
+          data: { ok: boolean; message: string; latency_ms: number };
+        }>("/support/settings/ai-test")
+        .then((r) => r.data),
+    onSuccess: (r) =>
+      r.ok
+        ? toast.success(`${r.message} em ${(r.latency_ms / 1000).toFixed(1)} s`)
+        : toast.error(r.message),
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const { assistant } = settings;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card className="border-border/70 shadow-none">
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Sparkles className="h-4 w-4" /> IA do chat
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          {assistant.engine === "ia" ? (
+            <p>
+              Respondendo com <strong>{assistant.model}</strong> via{" "}
+              <strong>{providerLabel[assistant.provider ?? ""] ?? assistant.provider}</strong>.
+            </p>
+          ) : (
+            <p>
+              Sem chave de IA no servidor: o chat responde <strong>por regras</strong> (rastrear,
+              cotar, contratar e chamar o administrador por palavras-chave).
+            </p>
+          )}
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            A chave fica só no servidor, nas variáveis <code>LLM_PROVIDER</code> e{" "}
+            <code>LLM_API_KEY</code> (OpenRouter ou Google AI Studio, ambos com plano gratuito). Se
+            o provedor falhar, o chat responde por regras ou passa a conversa para o administrador —
+            o usuário nunca fica sem resposta.
+          </p>
+          <Button variant="outline" onClick={() => testAi.mutate()} disabled={testAi.isPending}>
+            {testAi.isPending ? "Testando…" : "Testar IA"}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card className="border-border/70 shadow-none">
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Webhook className="h-4 w-4" /> Integração sistêmica (webhook)
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            Para empresas com sistema próprio (ERP/CRM): cada contratação e cada atualização de
+            rastreio é enviada por POST para a URL abaixo.
+          </p>
+          <div className="space-y-1.5">
+            <Label>URL do sistema da empresa</Label>
+            <Input
+              value={webhookUrl}
+              placeholder="https://erp.suaempresa.com.br/interlinkedlog"
+              onChange={(e) => setWebhookUrl(e.target.value)}
+            />
+          </div>
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            Eventos: {settings.webhook.events.join(", ")}. Cada POST leva o cabeçalho{" "}
+            <code>X-InterlinkedLog-Signature: sha256=…</code> (HMAC do corpo com o segredo).
+          </p>
+          {newSecret ? (
+            <div className="space-y-1.5">
+              <Label>Segredo (guarde agora: não aparece de novo)</Label>
+              <CopyField value={newSecret} />
+            </div>
+          ) : (
+            settings.webhook.secret && (
+              <p className="text-muted-foreground text-xs">
+                Segredo: <code>{settings.webhook.secret}</code>
+              </p>
+            )
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={save.isPending}
+              onClick={() => save.mutate({ webhook_url: webhookUrl || null })}
+            >
+              Salvar webhook
+            </Button>
+            {settings.webhook.configured && (
+              <>
+                <Button
+                  variant="outline"
+                  onClick={() => testWebhook.mutate()}
+                  disabled={testWebhook.isPending}
+                >
+                  Enviar teste
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    save.mutate({ webhook_url: webhookUrl, regenerate_webhook_secret: true })
+                  }
+                >
+                  Gerar novo segredo
+                </Button>
+              </>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function AtendimentoPage() {
+  const { isAdmin } = useAuth();
+  const { data: settings } = useQuery({
+    queryKey: ["support-settings"],
+    queryFn: () => api.get<{ data: Settings }>("/support/settings").then((r) => r.data),
+  });
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Atendimento"
+        subtitle="Chat com IA dentro da plataforma: rastreio, cotação e contratação conversando, com o administrador assumindo quando precisa."
+      />
+      <Tabs defaultValue="chat">
+        <TabsList>
+          <TabsTrigger value="chat">Chat</TabsTrigger>
+          <TabsTrigger value="conversas">{isAdmin ? "Conversas" : "Histórico"}</TabsTrigger>
+          {isAdmin && <TabsTrigger value="configuracao">Configuração</TabsTrigger>}
+        </TabsList>
+        <TabsContent value="chat" className="mt-4">
+          <Card className="border-border/70 shadow-none">
+            <SupportChat className="h-[34rem]" />
+          </Card>
+        </TabsContent>
+        <TabsContent value="conversas" className="mt-4">
+          <Conversations />
+        </TabsContent>
+        {isAdmin && settings && (
+          <TabsContent value="configuracao" className="mt-4">
+            <Configuration settings={settings} />
+          </TabsContent>
+        )}
+      </Tabs>
+    </div>
+  );
+}

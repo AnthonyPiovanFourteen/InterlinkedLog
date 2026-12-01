@@ -2,30 +2,27 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Application\UseCases\Quotation\CreateQuotationUseCase;
 use App\Domain\Entities\Quotation;
-use App\Domain\Entities\QuotationGatewayAttempt;
 use App\Domain\Exceptions\CepLookupUnavailableException;
 use App\Domain\Exceptions\CepNotFoundException;
-use App\Domain\Repositories\CarrierCredentialRepository;
 use App\Domain\Repositories\QuotationGatewayAttemptRepository;
 use App\Domain\Repositories\QuotationRepository;
 use App\Domain\Services\FreightBenchmarkService;
 use App\Domain\Services\QuotationEngineService;
-use App\Jobs\QuoteCarrierJob;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
 
 class QuotationController extends Controller
 {
     public function __construct(
         private QuotationRepository $repository,
         private QuotationEngineService $engine,
-        private CarrierCredentialRepository $credentialRepository,
         private QuotationGatewayAttemptRepository $attemptRepository,
         private FreightBenchmarkService $benchmark,
+        private CreateQuotationUseCase $createQuotation,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -33,6 +30,11 @@ class QuotationController extends Controller
         $companyId = $request->attributes->get('company_id');
         $filters = [];
 
+        // Filtro que não é texto (?search[]=x) derrubava a busca com erro 500.
+        $request->validate([
+            'status' => 'sometimes|nullable|string|max:20',
+            'search' => 'sometimes|nullable|string|max:255',
+        ]);
         if ($request->has('status')) {
             $filters['status'] = $request->input('status');
         }
@@ -67,10 +69,10 @@ class QuotationController extends Controller
             'receiver_cnpj' => 'required|string|max:18',
             'origin_cep' => 'required|string|max:9',
             'destination_cep' => 'required|string|max:9',
-            'weight' => 'required|numeric|min:0.1',
-            'boxes' => 'required|integer|min:1',
-            'volume' => 'required|numeric|min:0.001',
-            'cargo_value' => 'required|numeric|min:0',
+            'weight' => 'required|numeric|min:0.1|max:'.Quotation::MAX_WEIGHT,
+            'boxes' => 'required|integer|min:1|max:'.Quotation::MAX_BOXES,
+            'volume' => 'required|numeric|min:0.001|max:'.Quotation::MAX_VOLUME,
+            'cargo_value' => 'required|numeric|min:0|max:'.Quotation::MAX_MONEY,
         ]);
 
         if ($validator->fails()) {
@@ -81,56 +83,15 @@ class QuotationController extends Controller
         $userId = $request->attributes->get('user_id');
 
         try {
-            $originCity = $this->engine->cepToCity($request->input('origin_cep'));
-            $destCity = $this->engine->cepToCity($request->input('destination_cep'));
+            $quotation = $this->createQuotation->execute($companyId, $userId, $request->only([
+                'nf_number', 'sender_cnpj', 'receiver_cnpj', 'origin_cep', 'destination_cep',
+                'weight', 'boxes', 'volume', 'cargo_value',
+            ]));
         } catch (CepNotFoundException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         } catch (CepLookupUnavailableException $e) {
             return response()->json(['message' => $e->getMessage()], 503);
         }
-
-        $quotation = Quotation::create(
-            id: Str::orderedUuid()->toString(),
-            companyId: $companyId, userId: $userId,
-            nfNumber: $request->input('nf_number'),
-            senderCnpj: $request->input('sender_cnpj'),
-            receiverCnpj: $request->input('receiver_cnpj'),
-            originCep: $request->input('origin_cep'),
-            destinationCep: $request->input('destination_cep'),
-            originCity: $originCity[0],
-            destinationCity: $destCity[0],
-            destinationState: $destCity[1],
-            weight: (float) $request->input('weight'),
-            boxes: (int) $request->input('boxes'),
-            volume: (float) $request->input('volume'),
-            cargoValue: (float) $request->input('cargo_value'),
-            validUntil: now()->addDays(7)->format('Y-m-d'),
-        );
-
-        $results = $this->engine->process($quotation);
-
-        $quotation = new Quotation(
-            id: $quotation->id, companyId: $quotation->companyId,
-            userId: $quotation->userId,
-            nfNumber: $quotation->nfNumber, senderCnpj: $quotation->senderCnpj,
-            receiverCnpj: $quotation->receiverCnpj,
-            originCep: $quotation->originCep, destinationCep: $quotation->destinationCep,
-            originCity: $quotation->originCity, destinationCity: $quotation->destinationCity,
-            destinationState: $quotation->destinationState,
-            weight: $quotation->weight, boxes: $quotation->boxes,
-            volume: $quotation->volume, cargoValue: $quotation->cargoValue,
-            status: $quotation->status, results: $results,
-            validUntil: $quotation->validUntil,
-            createdAt: $quotation->createdAt,
-            updatedAt: now()->toIso8601String(),
-        );
-
-        $this->repository->save($quotation);
-
-        // As tabelas locais já responderam (são consulta em banco). As APIs vão
-        // para a fila: cada transportadora num job próprio, aparecendo na tela
-        // conforme respondem.
-        $this->dispatchCarrierQuotes($companyId, $quotation->id);
 
         return response()->json([
             'data' => [
@@ -288,30 +249,4 @@ class QuotationController extends Controller
      * de imediato — assim a tela sabe quem ainda está por vir, em vez de
      * mostrar uma lista que cresce sem explicação.
      */
-    private function dispatchCarrierQuotes(string $companyId, string $quotationId): void
-    {
-        $credentials = $this->credentialRepository->activeForCompany($companyId);
-
-        if ($credentials === []) {
-            return;
-        }
-
-        $dispatched = [];
-
-        foreach ($credentials as $credential) {
-            if (in_array($credential->gateway, $dispatched, true)) {
-                continue;
-            }
-            $dispatched[] = $credential->gateway;
-
-            $this->attemptRepository->save(new QuotationGatewayAttempt(
-                id: null,
-                quotationId: $quotationId,
-                gateway: $credential->gateway,
-                status: QuotationGatewayAttempt::PENDING,
-            ));
-
-            QuoteCarrierJob::dispatch($companyId, $quotationId, $credential->gateway);
-        }
-    }
 }

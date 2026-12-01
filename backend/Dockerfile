@@ -6,8 +6,12 @@ FROM php:8.4-fpm-alpine@sha256:49734670eccf414af884c2a0c2e558401e228615f8028f1c9
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
 # libpng + gd: o dompdf exige GD para embutir imagem (o logo no PDF de coleta).
-RUN apk add --no-cache nginx=1.30.4-r1 sqlite-dev=3.53.4-r0 curl=8.21.0-r0 libpng-dev=1.6.58-r1 \
-    && docker-php-ext-install pdo pdo_sqlite pdo_mysql gd
+# libpq-dev + pdo_pgsql: o banco da aplicacao e o PostgreSQL. O pdo_mysql fica
+# so para o comando que importa os dados de uma instalacao antiga em MySQL
+# (php artisan db:import-mysql). pcntl: sem ele o worker nao aplica o timeout
+# dos jobs (AnswerChatMessageJob declara 180s).
+RUN apk add --no-cache nginx=1.30.8-r0 sqlite-dev=3.53.4-r0 curl=8.21.0-r0 libpng-dev=1.6.59-r0 libpq-dev=18.7-r0 \
+    && docker-php-ext-install pdo pdo_sqlite pdo_mysql pdo_pgsql gd pcntl
 
 WORKDIR /app
 

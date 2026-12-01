@@ -4,8 +4,355 @@
 
 # Histórico de evolução
 
-Registro das mudanças estruturais do sistema, em ordem. Cada bloco terminou com
-a suíte verde e foi revisado antes do seguinte.
+Registro das mudanças estruturais do sistema. A entrada mais recente fica no
+topo; as anteriores (sem data) seguem em ordem cronológica, da mais antiga para a
+mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguinte.
+
+---
+
+## PostgreSQL, cadastro único de transportadoras e atendimento com IA
+
+*2026-12-01*
+
+Três mudanças entregues juntas, na branch
+`melhorias-postgres-transportadoras-atendimento`.
+
+### MySQL → PostgreSQL 18
+
+| | |
+|---|---|
+| **Serviço** | `mysql` virou `postgres` (`postgres:18-alpine`), volume `postgres-data` em `/var/lib/postgresql`, porta só em `127.0.0.1:5432`, healthcheck `pg_isready`, banco criado com `--encoding=UTF8 --locale=C.UTF-8`. Variáveis da raiz passaram de `MYSQL_*` para `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD`. |
+| **Acento e caixa** | No MySQL a collation `utf8mb4_unicode_ci` ignorava acento e caixa **sem ninguém pedir**. No PostgreSQL isso ficou explícito: extensão `unaccent`, função imutável `immutable_unaccent(text)`, índice da rota em `(destination_uf, lower(immutable_unaccent(destination_city)))` e e-mail único em `lower(email)`. O helper `TextMatch` faz a comparação nos repositórios (rota, origem da transportadora, busca de cotação). Login por e-mail não diferencia caixa. |
+| **UUID nativo** | Parâmetro de rota com uuid malformado vira **404** no roteador (`Route::patterns`); id malformado no corpo vira **422** (regra `uuid`). Para o que escapar (filtro em query string), o `bootstrap/app.php` converte SQLSTATE `22P02` em 404. |
+| **Backup** | `backup-mysql.sh`/`restore-mysql.sh` viraram `backup-postgres.sh` (`pg_dump -Fc`, arquivo `.dump`) e `restore-postgres.sh <arquivo> [banco]` — o segundo argumento restaura num banco separado, para validar. |
+| **Importação** | Novo `php artisan db:import-mysql [--dry-run] [--force]`: lê a instalação antiga pela conexão `mysql_legacy`, copia as 16 tabelas de negócio em ordem de FK numa transação só, converte `tinyint` em boolean, confere a contagem por tabela antes do commit e unifica transportadoras duplicadas. O `migrate-sqlite-to-mysql.php` saiu (obsoleto). |
+| **Build** | `backend/Dockerfile` instala `libpq-dev` e `pdo_pgsql` (o `pdo_mysql` fica só para a importação). Os pins de versão do `apk` foram atualizados — os antigos tinham saído do repositório Alpine e o build quebrava. |
+| **CI** | Job de testes com serviço `postgres:18-alpine` e extensão `pdo_pgsql`. |
+
+**Não mudou:** o motor de cotação valida a rota em PHP e continua sem casar
+cidade sem acento — a pendência ao mantenedor segue aberta. A camada SQL continua
+ignorando acento, como antes.
+
+### Cadastro único de transportadoras
+
+A tabela `carriers` já era global, mas nada impedia a mesma transportadora de
+entrar duas vezes ("Braspress" e "BRASPRESS", ou a matriz e uma filial).
+
+- **Identidade é a raiz do CNPJ** (8 primeiros caracteres): matriz e filiais são
+  a mesma transportadora. Sem CNPJ (catálogo de integráveis), vale o nome
+  normalizado (`name_key`: sem acento, caixa, pontuação e sufixo societário).
+  Homônimos com raízes diferentes são empresas diferentes e são permitidos.
+- **CNPJ validado com dígito verificador**, aceitando o formato alfanumérico da
+  Receita (IN RFB 2.229/2024, emitido desde julho de 2026). Gravado sempre com
+  máscara canônica.
+- A migration unifica as duplicatas existentes (`CarrierRegistryConsolidator`):
+  mantém o cadastro com CNPJ (depois o mais antigo), completa campos vazios e
+  reponta tabelas de frete, resultados de cotação, contratos e credenciais. Se
+  a mesma empresa tiver tabelas com a mesma vigência nos dois cadastros, **aborta**
+  pedindo ajuste manual — não perde dado em silêncio.
+- **Exclusão protegida:** antes, excluir uma transportadora apagava em cascata
+  tabelas e contratos **de outras empresas**. Agora, em uso, `DELETE` devolve
+  `409` com a contagem de uso somando todas as empresas.
+- Novo `GET /carriers/lookup?cnpj=` — diz se a transportadora já está no
+  cadastro único ou traz os dados públicos da Receita (BrasilAPI).
+- A tela começa pelo CNPJ. O upload de tabela de frete do formulário, que **não
+  fazia nada**, passou a importar um `.json` no formato de
+  `examples/tabela-frete-*.json`.
+
+### Atendimento com IA dentro da plataforma
+
+> **Decisão: chat com IA dentro da plataforma em vez de WhatsApp.** O desenho
+> inicial desta entrega atendia pelo WhatsApp (Cloud API da Meta) e foi
+> substituído antes de ir para a `main`. O chat sabe quem é o usuário
+> autenticado e de qual empresa, então responde com os dados daquela empresa e
+> com as permissões daquele usuário, sem identificar pessoas pelo telefone; não
+> depende de aprovação da Meta, de número de WhatsApp Business nem de mensagem
+> paga; funciona com provedores gratuitos (OpenRouter, Google AI Studio) e, sem
+> chave, responde por regras. Com o chat integrado com IA dentro da plataforma
+> obtivemos melhor performance e precisão nas respostas. As empresas médias
+> continuam com a integração sistêmica por webhook.
+
+- Botão **Assistente** no topo de toda tela (o chat abre numa gaveta lateral) e
+  tela **Atendimento**, com as abas Chat, Conversas (Histórico, para usuário
+  comum) e Configuração (admin).
+- O chat responde com os dados da empresa do usuário logado e com as permissões
+  dele: rastreia entregas, lista contratações, cota e contrata (com confirmação
+  explícita). As permissões ficam no servidor (`SupportToolbox`), não no prompt.
+- IA por qualquer API no formato da OpenAI (`OpenAiCompatibleClient`, function
+  calling): OpenRouter (padrão, `openrouter/free`) ou Google AI Studio
+  (`gemini-flash-latest`), os dois com plano gratuito, configurados pelas
+  variáveis `LLM_*`. Sem `LLM_API_KEY`, responde um assistente por regras com as
+  mesmas ferramentas — a demonstração funciona sem conta. **Testar IA**, na
+  Configuração, confere chave, modelo e suporte a ferramentas.
+- Quando a IA não resolve (ou o usuário pede uma pessoa), a conversa passa para o
+  administrador da empresa, que responde pela aba Conversas.
+- A cotação foi extraída do `QuotationController` para o `CreateQuotationUseCase`,
+  compartilhado com o chat.
+- Contratação e evento de rastreio viram eventos (`contrato.criado`,
+  `rastreio.atualizado`) para o webhook da empresa, assinados com HMAC-SHA256 —
+  a integração sistêmica, para empresas com ERP/CRM.
+- Em **Usuários**, as opções de papel foram corrigidas para "Usuário"/"Admin" —
+  as antigas (Operacional, Financeiro, Consulta) não existiam no backend e davam
+  422.
+
+### Qualidade
+
+| | |
+|---|---|
+| **Testes** | 168 → **297** no backend (contando as duas revisões abaixo), todos verdes em PostgreSQL |
+| **Novos** | `PostgresBehaviorTest`, `CarrierRegistryTest`, `CarrierIdentityTest` (unit), `SupportChatTest`, `OpenAiAssistantTest` (provedor simulado com `Http::fake()`, nos formatos do OpenRouter e do Gemini), `SupportSettingsTest`, `CompanyWebhookTest` |
+| **Ajustados** | `DatabaseIntegrityTest` lê índices por `Schema::getIndexes`; `RepositorySaveAtomicityTest` confere a classe SQLSTATE 23 (o PostgreSQL devolve 23503/23502) |
+
+**Conhecido, não alterado:** o teste do Vitest `fmtDate formats pt-BR date` já
+falhava na `main` quando o fuso da máquina não é `America/Sao_Paulo`.
+
+### Revisão de segurança e consistência
+
+Revisão adversarial ("pente fino") feita depois da entrega acima. Algumas
+regras descritas nas seções anteriores mudaram aqui — vale o que está nesta
+seção.
+
+**Cadastro de transportadoras**
+
+- **CNPJ inválido herdado não é identidade.** O backend antigo aceitava qualquer
+  texto ("N/A", zeros, dígito errado). Esse valor vai para a coluna nova
+  `carriers.legacy_cnpj` e o cadastro fica sem CNPJ. Só CNPJ válido agrupa
+  duplicatas: duas empresas com o mesmo CNPJ fictício **não** são fundidas.
+- **CNPJ preenchido pode ser corrigido** enquanto nenhuma outra empresa usa a
+  transportadora (antes: nunca); se outra usa → `409` com `data.fields: ["cnpj"]`.
+- **CNPJ novo é conferido na Receita** (completar ou corrigir): se o nome do
+  cadastro não bate com o nome fantasia nem com a razão social → `422` com
+  `data.receita`. Receita fora do ar ou CNPJ não encontrado → permite (não há
+  como conferir).
+- **Completar CNPJ é condicional** (`UPDATE ... WHERE cnpj = ''`): de duas
+  empresas completando ao mesmo tempo, a segunda recebe `409`.
+- **Cadastro compartilhado:** se outra empresa usa a transportadora, uma empresa
+  só completa campos em branco; renomear, inativar ou trocar valor preenchido →
+  `409` com `data.fields`. Reativar é sempre permitido — uma empresa não fica
+  presa depois que outra inativou.
+- **FKs para `carriers` passaram de `CASCADE` para `RESTRICT`** (`freight_tables`,
+  `quotation_results`, `contracts`, `carrier_credentials`): o banco recusa
+  excluir transportadora em uso mesmo numa corrida entre a contagem e o
+  `DELETE`. A mensagem do `409` indica inativar as próprias tabelas de frete e
+  integrações.
+- `GET /carriers/lookup` devolve também `incomplete` (cadastro do catálogo sem
+  CNPJ cujo nome está contido no nome da Receita) e o `POST /carriers` responde
+  `409` apontando para ele: a tela sugere completar em vez de criar outro. O
+  `CarrierCatalogSeeder` não recria o item do catálogo quando já existe cadastro
+  cujo nome o contém.
+- Cadastro concorrente do mesmo CNPJ → `409` (antes um dos dois dava `500`).
+  Listagem em ordem alfabética sem acento nem caixa.
+- UF gravada em maiúsculas nas rotas de frete; a importação converte as colunas
+  de UF (o MySQL comparava sem caixa).
+- Mais de uma tabela de frete ativa da mesma transportadora para a empresa:
+  escolha determinística — a vigente hoje e, entre elas, a de início mais
+  recente.
+- Falha de rede na BrasilAPI ou no ViaCEP vira "indisponível"/`503`, não `500`.
+- A migration do `unaccent` detecta o schema da extensão já instalada (o
+  Supabase a instala em `extensions`).
+
+**Importação (`db:import-mysql`)**
+
+- Recusa origem sem a migration `2026_09_28_120000_add_tracking_mode_to_contracts`
+  e pede para atualizar o MySQL antes — as migrations de dados anteriores a ela
+  não são reaplicadas no PostgreSQL.
+- As tabelas `support_*` contam como "destino com dados", e o `--force` as apaga
+  também.
+- Lista os CNPJs inválidos movidos para `legacy_cnpj`. Instalação nova (sem
+  empresas, só com o catálogo do boot) não precisa de `--force`.
+
+**Usuários e sessão**
+
+- **Bug anterior a esta entrega, corrigido:** qualquer usuário comum podia se
+  promover a Admin pelo `PUT /users/{id}`. Agora só admin cria, exclui e muda
+  papel ou status; usuário comum edita só o próprio nome; admin não muda o
+  próprio papel nem status (`422`).
+- Usuário inativado ou excluído perde a sessão na hora: o token é revogado e o
+  `validateToken` confere o status.
+
+**Atendimento**
+
+- Uma conversa aberta por usuário: uma trava (`Cache::lock`) impede que duas
+  mensagens simultâneas (duas abas) abram duas. Conversa encerrada não é
+  reaberta (`422`) — daria duas abertas ao mesmo usuário.
+- Conversa com a IA parada há mais de 24h é encerrada e a próxima mensagem abre
+  outra (a transcrição reenviada ao modelo fica limitada); conversa esperando o
+  administrador não expira.
+- Usuário comum vê só as próprias conversas (`404` para as dos outros); só
+  admin assume, devolve à IA, encerra e responde (`403`). Usuário excluído: a
+  conversa fica no histórico, sem autor.
+- As ferramentas reconferem a cada uso que o usuário da conversa existe, é da
+  empresa e está ativo — a resposta roda na fila, depois da requisição.
+  `contratar_frete` recusa cotação de outra empresa.
+- Status e "aguardando resposta" são atualizados de forma pontual e condicional
+  (`changeStatus`/`markAwaiting`), sem regravar a linha inteira.
+- `AnswerChatMessageJob`: `tries` 5 e `maxExceptions` 1, timeout de 180 s com
+  `failOnTimeout`. Espera a trava da conversa por 30 s; ocupada, volta para a
+  fila (15 s) na fila real e passa para o administrador na síncrona. Falha
+  definitiva → administrador, e a conversa sai de "digitando". Se o
+  administrador assumiu ou encerrou durante a geração, a resposta da IA é
+  descartada; com duas mensagens seguidas, o "digitando" continua até a
+  resposta da última. `DB_QUEUE_RETRY_AFTER` 240 no compose, acima do timeout
+  do job — senão outro worker pegaria o job em andamento e a resposta sairia
+  duas vezes.
+- IA: prazo de 140 s por resposta e no máximo 6 chamadas ao modelo; `429`,
+  `502` e `503` do provedor com até 2 novas tentativas dentro do prazo; ao
+  modelo vão só as últimas 40 entradas da transcrição (a inteira fica
+  guardada); a mensagem do assistente é reenviada sem alteração (campos de
+  raciocínio do Gemini e do OpenRouter), e chamada de ferramenta com id vazio
+  ganha um id gerado; toda chamada de ferramenta fica com resposta (a troca é
+  selada), senão o provedor recusaria o histórico; falha do provedor antes de
+  qualquer ferramenta → regras, depois de uma ferramenta → administrador;
+  filtro de conteúdo → administrador; erro inesperado de ferramenta → erro
+  genérico, sem detalhe interno.
+- **Rate limit por sessão.** A prioridade de middleware do Laravel roda o
+  `ThrottleRequests` antes do `auth.token`, então o `throttle:api` não via o
+  usuário e limitava por IP: todo mundo atrás do mesmo endereço (escritório,
+  proxy) dividia 60 requisições por minuto — e o chat consulta a resposta a
+  cada 2 s. O limitador `api` passou a 60/min por token de sessão mais 600/min
+  por IP; o limite do chat (12 mensagens/min por usuário) fica no controller,
+  onde o usuário é conhecido.
+
+**Webhook de saída (SSRF)**
+
+- A URL só é aceita se **todos** os IPs do host forem públicos (inclui IPv4
+  embutido em IPv6 e CGNAT), com HTTPS em produção e sem usuário/senha.
+  Conferida ao salvar (`422`) e de novo no envio, com o IP fixado na conexão
+  (`CURLOPT_RESOLVE`); redirecionamento não é seguido.
+- Falha inesperada no envio é registrada e retentada; nunca derruba a operação
+  que gerou o evento.
+
+**Infraestrutura e scripts**
+
+- `backup-postgres.sh` grava em `.partial`, valida com `pg_restore --list` e só
+  então renomeia — falha não deixa arquivo com cara de backup.
+- `restore-postgres.sh` valida o arquivo antes de tocar no banco. No banco da
+  aplicação: para `backend` e `worker`, recria o banco (`dropdb`/`createdb`),
+  restaura com `pg_restore --single-transaction --exit-on-error` e sobe os dois
+  de volta; o boot aplica as migrations que faltarem, então voltar para um dump
+  antigo funciona. Com o 2º argumento, recria o banco separado do zero. Antes
+  era `pg_restore --clean --if-exists` sobre o banco em uso, que deixava para
+  trás as tabelas de migrations mais novas que o dump.
+- Healthcheck do postgres com `pg_isready -h 127.0.0.1`: pelo socket, o servidor
+  temporário do initdb respondia "pronto" antes da hora.
+- O `backend/Dockerfile` instala `pcntl`: sem ele o worker não aplica o timeout
+  dos jobs.
+
+**Frontend**
+
+- `src/lib/api.ts` mostra a primeira mensagem de validação (antes, "Erro 422").
+- Transportadoras: trocar o CNPJ limpa os dados da Receita da consulta anterior;
+  a tela sugere completar o cadastro do catálogo; o CNPJ é editável na edição.
+
+**Testes:** `Http::preventStrayRequests()` no `ApiTestCase` — nenhum teste usa
+a internet. Novos: `UserPermissionsTest` e `WebhookSsrfTest`; os casos de
+concorrência, falha e limite do chat estão no `SupportChatTest`.
+
+**Pendência registrada (anterior à revisão):** tabela de frete vencida ainda
+pode ser usada na cotação quando é a única ativa da transportadora para a rota.
+
+### Segunda rodada de validação
+
+Nova validação do chat e das entradas numéricas, depois da revisão acima. Vale
+o que está nesta seção onde ela muda o que foi descrito antes.
+
+**Chat: espera e entrega da resposta**
+
+- Coluna nova `support_messages.needs_reply`: a mensagem do usuário enviada com
+  a conversa na IA fica marcada como esperando. `awaiting_reply` passou a ser
+  derivado num único `UPDATE` (`refreshAwaiting`: status `ia` e alguma
+  mensagem com `needs_reply`), no lugar do `markAwaiting`. O job fecha a espera
+  com `completeReply`, numa transação que trava a mensagem do usuário e grava
+  resposta, transcrição e `needs_reply = false` juntas. Job repetido (worker
+  morto depois de responder) não responde duas vezes, e respostas que terminam
+  fora de ordem não deixam mais o "digitando…" ligado para sempre.
+- O assistente não grava mais a transcrição: devolve-a no `SupportReply`
+  (`transcript`, `acted`) e o job a grava junto com a mensagem, só se a
+  resposta for entregue. Entrega quando a conversa continua com a IA (ou a
+  transferência foi da própria resposta) **ou** quando uma ferramenta criou
+  algo (cotação ou contratação) — aí chega mesmo que o administrador tenha
+  assumido, como registro do que foi feito. Resposta descartada não entra na
+  transcrição (só a mensagem do usuário).
+- Mensagens trocadas com o administrador entram na transcrição — as do usuário
+  em `humano`, com o prefixo "(mensagem enviada ao administrador)", e as
+  respostas do administrador, como `assistant`, com "(resposta do
+  administrador da empresa)" —, para a IA ter o contexto se a conversa voltar
+  para ela. Mensagens de texto seguidas do mesmo papel são juntadas antes do
+  envio (há provedores que exigem alternância).
+- Fila síncrona com a conversa ocupada: o job responde "Ainda estou terminando
+  a resposta anterior…" pedindo para reenviar, e a conversa segue com a IA
+  (antes, ia para o administrador e a resposta em andamento era descartada). O
+  `failed()` avisa o usuário e passa para o administrador só se a mensagem
+  ainda esperava resposta.
+- Ações do administrador condicionais no próprio `UPDATE`: responder assume
+  primeiro (`humano` só a partir de `ia`/`humano`) e só grava a mensagem se
+  conseguiu (`422` "Conversa encerrada", senão); `PATCH` para `ia`/`humano` só
+  a partir de `ia`/`humano` (`422`), encerrar sempre. Cobre o usuário clicando
+  em **Nova conversa** entre a leitura e a gravação.
+
+**Contratação pelo chat**
+
+- Pela IA, duas etapas conferidas no servidor (`SupportToolbox::contract`): a
+  primeira chamada (com `usuario_confirmou=true`) só registra a proposta
+  (cotação, transportadora e quantas mensagens o usuário já mandou) e devolve
+  "Confirmação pendente…"; a contratação só acontece numa chamada para a mesma
+  opção quando o usuário mandou exatamente uma mensagem depois disso (a
+  resposta à pergunta de confirmação).
+- Pelas regras, *contratar N* passa pelo `contractConfirmedByUser` e só vale
+  como a mensagem logo depois da cotação das regras: qualquer outra mensagem
+  esquece a cotação guardada, e uma resposta da IA também
+  (`forgetPendingQuote`) — *contratar 1* depois de uma falha do provedor não
+  contrata uma cotação antiga.
+
+**Ferramentas e IA**
+
+- Números vindos do modelo só como número JSON ou texto sem ambiguidade
+  (`^\d+([.,]\d{1,2})?$`): "2.500,00" ou "1.200" são recusados com mensagem
+  clara (antes, `(float)` os lia como 2,5 e 1,2). CEP normalizado para 8
+  dígitos (senão, recusado). O resultado da cotação repete `peso_kg`,
+  `valor_mercadoria` e `volumes`. Id inventado (não uuid) devolve "Cotação não
+  encontrada", e transportadora fora das opções é recusada, em vez de erro de
+  SQL. As regras leem peso no formato brasileiro ("1.200 kg" = 1200) e mostram
+  peso e valor na resposta da cotação.
+- Teto por empresa: `LLM_COMPANY_CALLS_PER_HOUR` (padrão 100, repassado pelo
+  compose ao backend e ao worker; `services.llm.company_calls_per_hour`)
+  chamadas ao provedor por empresa por hora. Acima dele, aquela empresa é
+  atendida pelas regras — a chave é uma só para a plataforma.
+- Histórico enviado ao provedor limitado a 40 entradas **e** ~24.000
+  caracteres, sempre começando numa mensagem do usuário.
+- Parâmetros por provedor: com `gemini`, sem `temperature` (o Google recomenda
+  manter a padrão, 1.0, nos Gemini 3 — abaixo disso podem entrar em loop),
+  `reasoning_effort: "low"` e o dobro de `max_tokens`; os demais recebem
+  `temperature: 0.2`. Campos próprios de um provedor saem no envio para outro
+  (`extra_content` só para `gemini`, `reasoning_details` só para `openrouter`,
+  nenhum para `custom`): trocar de provedor no meio da conversa não envia
+  campos desconhecidos.
+
+**Limites de entrada**
+
+O PostgreSQL recusa número maior que a coluna, e isso virava `500`. Agora:
+cotação com `weight` até 999.999,99, `volume` até 99.999,999, `cargo_value` até
+99.999.999,99 e `boxes` até 100.000 (constantes em `Domain\Entities\Quotation`);
+em `GET /quotations`, `search` e `status` precisam ser texto (`?search[]=x` era
+`500`); tabela de frete com faixas de peso até 999.999,99, valores e taxas até
+99.999.999,99, percentual até 100 e prazo da rota até 365 dias. O motor de
+cotação pula a opção cujo total passaria de 99.999.999,99.
+
+**Frontend**
+
+- O chat consulta a cada 2,5 s enquanto espera a resposta (também quando a
+  última mensagem é do usuário e a conversa está com a IA) e a cada 5 s com o
+  administrador; na tela de conversas, a lista a cada 15 s e a conversa
+  selecionada a cada 2,5 s/5 s.
+- O campo de mensagem só é limpo depois que o envio dá certo: com `429` ou
+  `422`, o texto fica.
+
+**Testes:** novo `InputLimitsTest`; mais casos no `SupportChatTest` (job
+repetido, respostas fora de ordem, conversa ocupada na fila síncrona, entrega
+depois de o administrador assumir, transcrição com o administrador) e no
+`OpenAiAssistantTest` (contratação em duas etapas, números ambíguos, teto por
+empresa, histórico por tamanho, parâmetros e troca de provedor). Total:
+**297** no backend, todos verdes.
 
 ---
 

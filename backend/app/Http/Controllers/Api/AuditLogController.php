@@ -48,7 +48,7 @@ class AuditLogController extends Controller
             'module' => 'required|string|max:255',
             'action' => 'required|string|max:255',
             'entity_type' => 'required|string|max:255',
-            'entity_id' => 'nullable|string|max:255',
+            'entity_id' => 'nullable|uuid',
             'old_values' => 'nullable|string',
             'new_values' => 'nullable|string',
         ]);

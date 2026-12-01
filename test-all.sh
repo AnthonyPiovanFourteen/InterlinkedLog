@@ -3,8 +3,8 @@
 BASE="http://127.0.0.1:8000/api/v1"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# O smoke test usa o build PHP com pdo_sqlite (sem pdo_mysql) e um banco
-# SQLite descartável — a aplicação e a suíte PHPUnit rodam em MySQL.
+# O smoke test usa o build PHP com pdo_sqlite (sem driver de servidor) e um
+# banco SQLite descartável — a aplicação e a suíte PHPUnit rodam em PostgreSQL.
 export DB_CONNECTION=sqlite
 export DB_DATABASE=database/database.sqlite
 

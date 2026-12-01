@@ -53,7 +53,10 @@ class RepositorySaveAtomicityTest extends ApiTestCase
             app(QuotationRepository::class)->save($quotation);
             $this->fail('A gravação dos resultados deveria ter lançado exceção de FK');
         } catch (QueryException $e) {
-            $this->assertSame('23000', $e->getCode());
+            // Classe 23 = violação de integridade. O PostgreSQL devolve o
+            // código específico (23503, foreign_key_violation); o MySQL
+            // devolvia o genérico 23000.
+            $this->assertStringStartsWith('23', (string) $e->getCode());
         }
 
         $this->assertDatabaseMissing('quotations', ['id' => $id]);
@@ -94,7 +97,8 @@ class RepositorySaveAtomicityTest extends ApiTestCase
             app(FreightTableRepository::class)->save($table);
             $this->fail('A gravação das rotas deveria ter lançado exceção de NOT NULL');
         } catch (QueryException $e) {
-            $this->assertSame('23000', $e->getCode());
+            // 23502 (not_null_violation) no PostgreSQL.
+            $this->assertStringStartsWith('23', (string) $e->getCode());
         }
 
         $this->assertDatabaseMissing('freight_tables', ['id' => $id]);

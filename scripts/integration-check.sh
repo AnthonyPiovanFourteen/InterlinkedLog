@@ -25,8 +25,8 @@ echo "=== Integração InterlinkedLog ==="
 
 # As chaves do rate limiter sao hasheadas (md5 de 32 hex, com sufixo :timer)
 # pelo Laravel 11.50+; os tokens de sessao ficam em texto (user_token:...).
-docker compose exec -T mysql sh -c \
-    'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "DELETE FROM cache WHERE \`key\` REGEXP \"^laravel_cache_[0-9a-f]{32}(:timer)?$\";"' > /dev/null 2>&1
+docker compose exec -T postgres sh -c \
+    'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM cache WHERE key ~ '"'"'^laravel_cache_[0-9a-f]{32}(:timer)?$'"'"';"' > /dev/null 2>&1
 
 echo "--- E2E via :3000 ---"
 LOGIN=$(curl -s -X POST "$BASE/login" -H "Content-Type: application/json" \

@@ -9,6 +9,8 @@ use App\Http\Controllers\Api\ContractController;
 use App\Http\Controllers\Api\FreightTableController;
 use App\Http\Controllers\Api\QuotationController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\SupportController;
+use App\Http\Controllers\Api\SupportSettingsController;
 use App\Http\Controllers\Api\SystemLogController;
 use App\Http\Controllers\Api\TrackingController;
 use App\Http\Controllers\Api\UserController;
@@ -24,6 +26,8 @@ Route::prefix('v1')->group(function () {
 
         Route::apiResource('users', UserController::class);
         Route::apiResource('companies', CompanyController::class)->only(['show']);
+        // Antes de cadastrar: já está no cadastro único? Se não, dados da Receita.
+        Route::get('carriers/lookup', [CarrierController::class, 'lookup']);
         Route::apiResource('carriers', CarrierController::class);
         Route::get('carrier-credentials/gateways', [CarrierCredentialController::class, 'gateways']);
         Route::get('carrier-credentials', [CarrierCredentialController::class, 'index']);
@@ -61,5 +65,20 @@ Route::prefix('v1')->group(function () {
 
         Route::get('system-logs', [SystemLogController::class, 'index']);
         Route::post('system-logs', [SystemLogController::class, 'store']);
+
+        // Atendimento: chat com IA dentro da plataforma (o administrador
+        // responde quando a IA passa a conversa) e webhook para o sistema da
+        // empresa (integração sistêmica).
+        Route::get('support/chat', [SupportController::class, 'current']);
+        Route::post('support/chat', [SupportController::class, 'send']);
+        Route::post('support/chat/new', [SupportController::class, 'startOver']);
+        Route::get('support/conversations', [SupportController::class, 'index']);
+        Route::get('support/conversations/{id}', [SupportController::class, 'show']);
+        Route::patch('support/conversations/{id}', [SupportController::class, 'update']);
+        Route::post('support/conversations/{id}/reply', [SupportController::class, 'reply']);
+        Route::get('support/settings', [SupportSettingsController::class, 'show']);
+        Route::put('support/settings', [SupportSettingsController::class, 'update']);
+        Route::post('support/settings/webhook-test', [SupportSettingsController::class, 'testWebhook']);
+        Route::post('support/settings/ai-test', [SupportSettingsController::class, 'testAssistant']);
     });
 });

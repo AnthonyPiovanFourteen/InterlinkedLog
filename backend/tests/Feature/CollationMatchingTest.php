@@ -63,17 +63,17 @@ class CollationMatchingTest extends ApiTestCase
 
         $results = app(QuotationEngineService::class)->process($this->buildQuotation('Marilia'));
 
-        // DESCOBERTA em MySQL real: o LIKE da camada SQL é accent-insensitive
-        // (utf8mb4_unicode_ci), MAS o QuotationEngine ainda valida a rota em PHP
-        // com strtolower, que não remove acentos. O resultado final do motor é
-        // o mesmo nos dois bancos: 'Marilia' NÃO casa com a rota 'Marília'.
+        // A camada SQL ignora acento (unaccent no PostgreSQL, collation no
+        // MySQL), MAS o QuotationEngine ainda valida a rota em PHP com
+        // strtolower, que não remove acentos. O resultado final do motor é o
+        // mesmo em qualquer banco: 'Marilia' NÃO casa com a rota 'Marília'.
         $this->assertNull(
             $this->resultForCarrier($results, $carrier['id']),
             'O motor de cotação não casa cidade sem acento com rota acentuada em nenhum banco (checagem PHP com strtolower)',
         );
     }
 
-    public function test_repository_like_matching_is_accent_insensitive_only_on_mysql(): void
+    public function test_repository_route_matching_ignores_accent_on_server_databases(): void
     {
         $carrier = $this->createCarrier(['name' => 'Transportadora Acentuada']);
         $this->createFreightTable($carrier['id'], [
@@ -88,12 +88,13 @@ class CollationMatchingTest extends ApiTestCase
             'SP',
         );
 
-        if (DB::connection()->getDriverName() === 'mysql') {
-            // DECISÃO (Fase 2): utf8mb4_unicode_ci é accent-insensitive — a
-            // camada SQL DEVE casar 'Marilia' com a rota 'Marília'.
+        if (in_array(DB::connection()->getDriverName(), ['pgsql', 'mysql'], true)) {
+            // DECISÃO (Fase 2), mantida na troca para PostgreSQL: a camada SQL
+            // DEVE casar 'Marilia' com a rota 'Marília' — lá pela função
+            // immutable_unaccent, aqui no MySQL pela collation.
             $this->assertNotNull(
                 $table,
-                'No MySQL (utf8mb4_unicode_ci), o LIKE da camada SQL deve casar a cidade sem acento',
+                'A camada SQL deve casar a cidade sem acento',
             );
         } else {
             // SQLite (legado): LIKE é case-insensitive apenas para ASCII.

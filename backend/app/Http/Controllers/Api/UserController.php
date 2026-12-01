@@ -15,6 +15,16 @@ class UserController extends Controller
 {
     public function __construct(private UserRepository $userRepository) {}
 
+    private function isAdmin(Request $request): bool
+    {
+        return $request->attributes->get('user_role') === Role::ADMIN;
+    }
+
+    private function adminDenied(): JsonResponse
+    {
+        return response()->json(['message' => 'Acesso restrito a administradores'], 403);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $companyId = $request->attributes->get('company_id');
@@ -36,6 +46,10 @@ class UserController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        if (! $this->isAdmin($request)) {
+            return $this->adminDenied();
+        }
+
         $companyId = $request->attributes->get('company_id');
 
         $validator = Validator::make($request->all(), [
@@ -108,6 +122,19 @@ class UserController extends Controller
             return response()->json(['message' => 'Usuário não encontrado'], 404);
         }
 
+        // Usuário comum só altera o próprio nome. Papel e status são
+        // do admin — e o admin não muda os próprios, para a empresa não ficar
+        // sem administrador.
+        $self = $user->id === $request->attributes->get('user_id');
+        $changesAccess = $request->has('role') || $request->has('status');
+        if (! $this->isAdmin($request) && (! $self || $changesAccess)) {
+            return $this->adminDenied();
+        }
+        if ($self && $changesAccess
+            && ($request->input('role', $user->role) !== $user->role || $request->input('status', $user->status) !== $user->status)) {
+            return response()->json(['message' => 'Não é possível alterar o próprio papel ou status'], 422);
+        }
+
         $validator = Validator::make($request->all(), [
             'name' => 'sometimes|string|max:255',
             'role' => 'sometimes|string|in:'.implode(',', Role::all()),
@@ -133,6 +160,11 @@ class UserController extends Controller
 
         $this->userRepository->save($updated);
 
+        // Inativado perde a sessão na hora.
+        if ($updated->status !== 'Ativo') {
+            $this->userRepository->setToken($updated->id, null);
+        }
+
         return response()->json([
             'data' => [
                 'id' => $updated->id,
@@ -146,6 +178,10 @@ class UserController extends Controller
 
     public function destroy(Request $request, string $id): JsonResponse
     {
+        if (! $this->isAdmin($request)) {
+            return $this->adminDenied();
+        }
+
         $companyId = $request->attributes->get('company_id');
         $user = $this->userRepository->findById($id);
 
@@ -158,6 +194,7 @@ class UserController extends Controller
             return response()->json(['message' => 'Não é possível excluir seu próprio usuário'], 422);
         }
 
+        $this->userRepository->setToken($id, null);
         $this->userRepository->delete($id);
 
         return response()->json(['message' => 'Usuário removido com sucesso']);
