@@ -4,6 +4,7 @@ namespace App\Infrastructure\Repositories\Eloquent;
 
 use App\Domain\Entities\Quotation as QuotationEntity;
 use App\Domain\Repositories\QuotationRepository;
+use App\Infrastructure\Persistence\TextMatch;
 use App\Models\Quotation;
 use App\Models\QuotationResult;
 use Illuminate\Support\Facades\DB;
@@ -41,8 +42,8 @@ class EloquentQuotationRepository implements QuotationRepository
         if (! empty($filters['search'])) {
             $search = $filters['search'];
             $query->where(function ($q) use ($search) {
-                $q->where('nf_number', 'like', "%{$search}%")
-                    ->orWhere('destination_city', 'like', "%{$search}%");
+                TextMatch::contains($q, 'nf_number', $search);
+                TextMatch::contains($q, 'destination_city', $search, 'or');
             });
         }
 

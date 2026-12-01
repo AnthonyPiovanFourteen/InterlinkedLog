@@ -4,6 +4,7 @@ namespace App\Infrastructure\Repositories\Eloquent;
 
 use App\Domain\Entities\FreightTable as FreightTableEntity;
 use App\Domain\Repositories\FreightTableRepository;
+use App\Infrastructure\Persistence\TextMatch;
 use App\Models\Carrier;
 use App\Models\FreightTable;
 use App\Models\FreightTableFee;
@@ -43,9 +44,17 @@ class EloquentFreightTableRepository implements FreightTableRepository
             ->where('carrier_id', $carrierId)
             ->where('status', 'Ativa')
             ->whereHas('routes', function ($q) use ($destCity, $destState) {
-                $q->where('destination_city', 'like', $destCity)
-                    ->where('destination_uf', $destState);
+                // UF gravada sempre em maiúsculas (save e importação); a
+                // consulta normaliza o lado de quem pergunta e o índice da
+                // rota continua servindo.
+                $q->where('destination_uf', strtoupper($destState));
+                TextMatch::equals($q, 'destination_city', $destCity);
             })
+            // Mais de uma tabela ativa para a mesma transportadora (vigências
+            // diferentes, ou unificação do cadastro): escolha determinística —
+            // a vigente hoje e, entre elas, a de início mais recente.
+            ->orderByRaw('CASE WHEN valid_from <= ? AND valid_until >= ? THEN 0 ELSE 1 END', [now()->toDateString(), now()->toDateString()])
+            ->orderByDesc('valid_from')
             ->first();
 
         if (! $table) {
@@ -93,7 +102,7 @@ class EloquentFreightTableRepository implements FreightTableRepository
             );
 
             $carrier = Carrier::find($table->carrierId);
-            $originUf = $carrier->origin_uf ?? 'SP';
+            $originUf = strtoupper($carrier->origin_uf ?? 'SP');
 
             if (! empty($table->routes)) {
                 FreightTableRoute::where('freight_table_id', $id)->delete();
@@ -106,7 +115,8 @@ class EloquentFreightTableRepository implements FreightTableRepository
                         'origin_city' => $table->originCity,
                         'origin_uf' => $originUf,
                         'destination_city' => $route['city'],
-                        'destination_uf' => $route['state'],
+                        // Em maiúsculas; UF ausente continua nula e o banco recusa.
+                        'destination_uf' => isset($route['state']) ? strtoupper(trim((string) $route['state'])) : null,
                     ]);
 
                     $routeRanges = $route['weightRanges'] ?? [];

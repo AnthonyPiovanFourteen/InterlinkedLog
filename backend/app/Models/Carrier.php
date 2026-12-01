@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Domain\Entities\Carrier as CarrierEntity;
+use App\Domain\Entities\Cnpj;
 use Illuminate\Database\Eloquent\Model;
 
 class Carrier extends Model
@@ -13,6 +15,8 @@ class Carrier extends Model
     protected $fillable = [
         'id',
         'name',
+        'legal_name',
+        'name_key',
         'cnpj',
         'origin_city',
         'origin_uf',
@@ -21,6 +25,18 @@ class Carrier extends Model
         'contact_email',
         'status',
     ];
+
+    /**
+     * Chave do nome e máscara do CNPJ calculadas em todo save, inclusive pelos
+     * seeders: são elas que os índices do cadastro único comparam.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (Carrier $carrier) {
+            $carrier->name_key = CarrierEntity::nameKey((string) $carrier->name);
+            $carrier->cnpj = Cnpj::format((string) $carrier->cnpj);
+        });
+    }
 
     protected function casts(): array
     {

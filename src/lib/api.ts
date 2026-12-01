@@ -44,7 +44,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message || `Erro ${res.status}`);
+    // Erro de validação (422) vem como { errors: { campo: [mensagens] } }:
+    // mostra a primeira mensagem em vez de "Erro 422".
+    const firstError = body.errors
+      ? (Object.values(body.errors as Record<string, string[]>)[0] ?? [])[0]
+      : undefined;
+    throw new Error(body.message || firstError || `Erro ${res.status}`);
   }
   return res.json();
 }

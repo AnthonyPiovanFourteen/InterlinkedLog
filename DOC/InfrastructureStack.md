@@ -12,19 +12,19 @@ flowchart TB
         direction TB
         Frontend["Frontend SSR<br/><i>TanStack Start + Vite dev · :3000</i>"]
         Backend["Backend API<br/><i>PHP built-in server · :8000</i>"]
-        MySQL[("MySQL 8<br/><i>docker compose · :3306</i>")]
+        Postgres[("PostgreSQL 18<br/><i>docker compose · 127.0.0.1:5432</i>")]
     end
 
     User -->|"HTTP :3000"| Frontend
     Frontend -->|"Vite proxy /api → :8000"| Backend
-    Backend -->|"PDO mysql"| MySQL
+    Backend -->|"PDO pgsql"| Postgres
 
     classDef person fill:#0b3d91,stroke:#072a66,color:#fff;
     classDef app fill:#1168bd,stroke:#0b3d91,color:#fff;
     classDef db fill:#2f6f4f,stroke:#1d4731,color:#fff;
     class User person;
     class Frontend,Backend app;
-    class MySQL db;
+    class Postgres db;
 ```
 
 ### Modo Docker
@@ -35,23 +35,25 @@ flowchart TB
 
     subgraph docker["Docker Compose"]
         direction TB
-        Frontend["frontend<br/><i>Node 22 Alpine · :3000</i>"]
-        Backend["backend<br/><i>PHP 8.4 Alpine · :8000 (exposto em :8080)</i>"]
-        MySQL["mysql<br/><i>MySQL 8 · :3306</i>"]
-        Volume[("mysql-data<br/><i>Volume Docker<br/>/var/lib/mysql</i>")]
+        Frontend["frontend<br/><i>SSR de produção · :3000</i>"]
+        Backend["backend<br/><i>PHP 8.4 Alpine · nginx + php-fpm · :8000 (sem porta no host)</i>"]
+        Worker["worker<br/><i>queue:work</i>"]
+        Postgres["postgres<br/><i>PostgreSQL 18 · 127.0.0.1:5432</i>"]
+        Volume[("postgres-data<br/><i>Volume Docker<br/>/var/lib/postgresql</i>")]
     end
 
     User -->|"HTTP :3000"| Frontend
-    Frontend -->|"HTTP :8080"| Backend
-    Backend -->|"PDO mysql (rede compose)"| MySQL
-    MySQL -->|"Persistência"| Volume
+    Frontend -->|"proxy /api/* → :8000"| Backend
+    Backend -->|"PDO pgsql (rede compose)"| Postgres
+    Worker -->|"PDO pgsql (fila no banco)"| Postgres
+    Postgres -->|"Persistência"| Volume
 
     classDef person fill:#0b3d91,stroke:#072a66,color:#fff;
     classDef app fill:#1168bd,stroke:#0b3d91,color:#fff;
     classDef db fill:#2f6f4f,stroke:#1d4731,color:#fff;
     class User person;
-    class Frontend,Backend app;
-    class MySQL,Volume db;
+    class Frontend,Backend,Worker app;
+    class Postgres,Volume db;
 ```
 
 ---
@@ -60,9 +62,9 @@ flowchart TB
 
 | Serviço | Imagem | Porta host | Porta container | Descrição |
 |---------|--------|-----------|----------------|-----------|
-| `mysql` | `mysql:8` | 3306 | 3306 | Banco de dados (volume `mysql-data`) |
+| `postgres` | `postgres:18-alpine` | `127.0.0.1:5432` | 5432 | Banco de dados (volume `postgres-data`) — porta só na interface local |
 | `backend` | `./backend` (PHP 8.4 Alpine) | — | 8000 | nginx + php-fpm |
-| `worker` | `./backend` | — | — | Fila: cotação nas APIs e sincronismo de rastreio |
+| `worker` | `./backend` | — | — | Fila: cotação nas APIs, sincronismo de rastreio, resposta da IA no chat e webhooks da empresa |
 | `frontend` | `.` (Bun Alpine) | 3000 | 3000 | SSR de produção + proxy de `/api/*` |
 | `test` | `./backend` (target `dev`) | — | — | Só sob `--profile test`; não sobe com `up -d` |
 
@@ -70,19 +72,31 @@ flowchart TB
 > decisão tomada junto com o `trustProxies`: publicar `8080` permitiria forjar
 > `X-Forwarded-For` e escapar do rate limiting.
 
-> **O `worker` é obrigatório** para a cotação via API. Sem ele os jobs ficam na
-> fila e as transportadoras integradas nunca saem de `pendente`.
+> **O `worker` é obrigatório** para a cotação via API e para o chat com IA.
+> Sem ele os jobs ficam na fila: as transportadoras integradas nunca saem de
+> `pendente`, o chat não responde (a conversa fica em `awaiting_reply`) e os
+> webhooks da empresa não saem. Ele roda `queue:work --tries=1 --timeout=60`;
+> o `AnswerChatMessageJob` declara o próprio timeout (180 s, com
+> `failOnTimeout`) e as próprias tentativas (5, só para esperar a trava da
+> conversa; `maxExceptions` 1), e o `DeliverCompanyWebhookJob` as próprias 3
+> tentativas. O timeout só é aplicado com a extensão `pcntl`, instalada no
+> `backend/Dockerfile`.
+
+O `postgres` é inicializado com `POSTGRES_INITDB_ARGS=--encoding=UTF8
+--locale=C.UTF-8`: banco em UTF-8 com collation neutra — a comparação sem
+acento fica a cargo da extensão `unaccent` (migration própria), não da
+collation.
 
 ### Healthchecks
 
 ```yaml
-# mysql — aguardado pelo backend (depends_on: condition: service_healthy)
+# postgres — aguardado pelo backend (depends_on: condition: service_healthy)
 healthcheck:
-  test: mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent
+  test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
   interval: 5s
   timeout: 5s
   retries: 20
-  start_period: 30s
+  start_period: 20s
 
 # backend — aguardado pelo frontend (depends_on: condition: service_healthy)
 healthcheck:
@@ -93,18 +107,28 @@ healthcheck:
   start_period: 30s
 ```
 
-O backend ainda espera o MySQL com retry/backoff no `docker-entrypoint.sh`
-(30 tentativas × 2s) antes de rodar `migrate`, além do healthcheck do compose.
+O `-h 127.0.0.1` força o teste por TCP: pelo socket, o servidor temporário que
+o initdb sobe na primeira inicialização já responde "pronto" antes de o banco
+estar de fato disponível na rede, e o backend subia cedo demais.
+
+O backend ainda espera o PostgreSQL com retry/backoff no `docker-entrypoint.sh`
+(30 tentativas × 2s, abrindo uma conexão PDO `pgsql`) antes de rodar `migrate`,
+além do healthcheck do compose.
 
 ### Volumes
 
 ```yaml
 volumes:
-  mysql-data:      # Persiste /var/lib/mysql entre reinicializações do container
+  postgres-data:   # Montado em /var/lib/postgresql
 ```
 
-O `mysql-init/init.sql` roda na primeira inicialização do volume e cria o
-banco de teste `interlinkedlog_test` (usado pela suíte PHPUnit).
+A partir da imagem 18 o volume é `/var/lib/postgresql`, não mais
+`/var/lib/postgresql/data`: o `PGDATA` fica num subdiretório por versão, o que
+facilita o `pg_upgrade`.
+
+O `postgres-init/` é montado em `/docker-entrypoint-initdb.d` (somente
+leitura). O `01-banco-de-testes.sql` roda só na primeira inicialização do
+volume e cria o banco de teste `interlinkedlog_test` (usado pela suíte PHPUnit).
 
 ---
 
@@ -113,12 +137,15 @@ banco de teste `interlinkedlog_test` (usado pela suíte PHPUnit).
 ### Backend (`backend/Dockerfile`)
 
 ```dockerfile
-FROM php:8.4-cli-alpine
+# Base fixada por digest (Alpine 3.24.1)
+FROM php:8.4-fpm-alpine@sha256:... AS base
 
-RUN apk add --no-cache sqlite-dev curl \
-    && docker-php-ext-install pdo pdo_sqlite pdo_mysql
+RUN apk add --no-cache nginx=1.30.8-r0 sqlite-dev=3.53.4-r0 curl=8.21.0-r0 \
+        libpng-dev=1.6.59-r0 libpq-dev=18.7-r0 \
+    && docker-php-ext-install pdo pdo_sqlite pdo_mysql pdo_pgsql gd pcntl
 
 WORKDIR /app
+COPY nginx.conf /etc/nginx/http.d/default.conf
 COPY . .
 
 RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer \
@@ -127,13 +154,28 @@ RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local
 
 EXPOSE 8000
 CMD ["sh", "docker-entrypoint.sh"]
+
+# Estágio usado pelo serviço test: inclui dependências de desenvolvimento
+FROM base AS dev
+RUN composer install --no-interaction --optimize-autoloader
 ```
 
-- Usa `php:8.4-cli-alpine` (imagem mínima)
-- Instala extensões `pdo`, `pdo_sqlite` (migração de dados legada) e `pdo_mysql`
+(trecho resumido — o arquivo completo também prepara `storage/` e o log do php-fpm)
+
+- Usa `php:8.4-fpm-alpine` **fixada por digest**, com nginx na mesma imagem
+- Instala `pdo_pgsql` (com `libpq-dev`) — o banco da aplicação; `pdo_mysql` fica
+  **só** para o `php artisan db:import-mysql`; `pdo_sqlite` para o `test-all.sh`;
+  `gd` porque o dompdf precisa dele para embutir o logo no PDF; `pcntl` porque,
+  sem ele, o `queue:work` do worker não aplica o timeout dos jobs
+- **Pins de versão do `apk`:** combinam com o digest da base. Quando o
+  repositório Alpine retira uma versão, o build quebra — foi o que aconteceu
+  antes desta revisão, e os pins foram atualizados. Atualizar digest e pins é
+  ato deliberado, junto
 - **Não grava `.env` na imagem** — toda a configuração vem do ambiente do compose
-- `docker-entrypoint.sh` espera o MySQL (retry/backoff), roda `migrate --force`,
-  semeia apenas com o banco vazio (checagem de `companies`) e sobe o `artisan serve`
+- `docker-entrypoint.sh` aborta em produção com a chave pública, espera o
+  PostgreSQL (retry/backoff), roda `migrate --force`, garante o catálogo de
+  transportadoras integráveis, semeia apenas com o banco vazio (checagem de
+  `companies`) e sobe php-fpm + nginx
 
 ### Frontend (`Dockerfile`)
 
@@ -191,8 +233,21 @@ CMD npm run dev -- --host 0.0.0.0
 ```bash
 ./test-all.sh
 # Executa 30 testes cobrindo todo o fluxo da API (usa um build PHP com
-# pdo_sqlite e um database.sqlite descartável — a aplicação roda em MySQL)
+# pdo_sqlite e um database.sqlite descartável — a aplicação roda em PostgreSQL)
 ```
+
+### `scripts/backup-postgres.sh` e `scripts/restore-postgres.sh`
+
+```bash
+./scripts/backup-postgres.sh [dias]                          # pg_dump -Fc → .partial, valida com pg_restore --list, renomeia para backups/interlinkedlog-AAAAMMDD-HHMMSS.dump
+./scripts/restore-postgres.sh backups/<arquivo>.dump [banco] # valida, restaura num banco temporário (--single-transaction --exit-on-error) e só então troca pelo de destino
+```
+
+Os dois rodam dentro do container `postgres` (`docker compose exec`). Sem o
+segundo argumento, o restore para `backend` e `worker`, recria o banco da
+aplicação e sobe os dois de volta (o boot aplica as migrations que faltarem);
+com ele, recria do zero o banco informado. Uso e verificação no
+OperationsRunbook.
 
 ---
 
@@ -215,21 +270,71 @@ tail -f backend/storage/logs/laravel.log
 
 ## Variáveis de Ambiente
 
+### Banco (`.env` raiz → serviço `postgres`)
+
+| Variável | Default | Descrição |
+|----------|---------|-----------|
+| `POSTGRES_DB` | `interlinkedlog` | Banco da aplicação (vira `DB_DATABASE` no backend e no worker) |
+| `POSTGRES_USER` | `interlinked` | Usuário (vira `DB_USERNAME`) |
+| `POSTGRES_PASSWORD` | `interlinked` | Senha (vira `DB_PASSWORD`) — **troque em produção** |
+
+Substituem os antigos `MYSQL_*`; um `.env` de instalação anterior precisa ser
+atualizado.
+
 ### Backend (variáveis do compose)
 
 | Variável | Obrigatória | Descrição |
 |----------|-------------|-----------|
-| `APP_KEY` | Sim (default no compose) | Chave de criptografia Laravel (32 bytes base64) |
+| `APP_KEY` | Sim (default no compose) | Chave de criptografia Laravel (32 bytes base64). Também cifra credenciais de transportadora e o segredo do webhook |
 | `APP_ENV` | Não (default: `production`) | Sobrescreva com `local` para dev |
 | `APP_DEBUG` | Não (default: `false`) | Exibir stack traces em erros |
-| `DB_CONNECTION` | Não (default: `mysql`) | Driver de banco da aplicação |
-| `DB_HOST` / `DB_PORT` | Não | `mysql` / `3306` na rede do compose |
-| `DB_DATABASE` / `DB_USERNAME` / `DB_PASSWORD` | Não | Vêm do `.env` raiz (defaults de dev) |
-| `CACHE_STORE` / `SESSION_DRIVER` | Não (default: `file`) | Cache e sessão em arquivo |
-| `QUEUE_CONNECTION` | Não (default: `sync`) | Ver nota de fila no OperationsRunbook |
+| `APP_URL` | Não (default: `http://localhost:3000`) | Endereço público. Com o OpenRouter, vai no cabeçalho `HTTP-Referer` (identifica o app no painel dele). O compose repassa ao backend e ao worker |
+| `DB_CONNECTION` | Não (compose: `pgsql`) | Driver de banco da aplicação |
+| `DB_HOST` / `DB_PORT` | Não | `postgres` / `5432` na rede do compose |
+| `DB_DATABASE` / `DB_USERNAME` / `DB_PASSWORD` | Não | Vêm de `POSTGRES_*` no `.env` raiz (defaults de dev) |
+| `DB_SSLMODE` | Não (default: `prefer`) | `require` em banco gerenciado. Lido pelo `config/database.php`; **o compose não repassa** — acrescente ao `environment` do backend e do worker se precisar |
+| `CACHE_STORE` / `SESSION_DRIVER` | Não (compose: `database`) | Cache e sessão no PostgreSQL |
+| `QUEUE_CONNECTION` | Não (compose: `database`) | Fila no PostgreSQL, consumida pelo `worker` |
+| `DB_QUEUE_RETRY_AFTER` | Não (compose: `240`) | Segundos até a fila reentregar um job sem confirmação. Precisa ser maior que o timeout do `AnswerChatMessageJob` (180s), senão um segundo worker pega o job em andamento e a resposta sai duas vezes |
 | `BCRYPT_ROUNDS` | Não (default: `12`) | Rounds do bcrypt para senhas |
 | `LOG_CHANNEL` | Não (default: `stack`) | Canal de log do Laravel |
 | `LOG_LEVEL` | Não (default: `debug`) | Nível mínimo de log |
+| `DEMO_MODE` | Não (default: `false`) | Popula dados fictícios no primeiro boot |
+| `ADMIN_COMPANY` / `ADMIN_NAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Não | Primeiro acesso sem modo demo |
+
+### Chat com IA
+
+Bloco `llm` do `config/services.php`. Qualquer API no formato da OpenAI
+(`/chat/completions` com `tools`) serve; trocar de provedor é trocar variável,
+não código.
+
+| Variável | Backend | Worker | Default | Descrição |
+|----------|:-:|:-:|---------|-----------|
+| `LLM_PROVIDER` | ✅ | ✅ | `openrouter` | `openrouter`, `gemini` (Google AI Studio) ou `custom` |
+| `LLM_API_KEY` | ✅ | ✅ | — | Liga a IA. Sem ela, responde o assistente por regras. Fica só no servidor: nunca aparece em resposta da API |
+| `LLM_MODEL` | ✅ | ✅ | vazio | Vazio = padrão do provedor: `openrouter/free` (o roteador gratuito do OpenRouter, que escolhe um modelo gratuito com suporte a ferramentas) ou `gemini-flash-latest`. Obrigatório com `custom` |
+| `LLM_BASE_URL` | ✅ | ✅ | vazio | Só com `custom`. Os provedores conhecidos já usam `https://openrouter.ai/api/v1` e `https://generativelanguage.googleapis.com/v1beta/openai` |
+| `LLM_TIMEOUT` | ✅ | ✅ | `60` | Segundos por chamada ao provedor. Cada chamada recebe também só o que sobra do prazo de 140 s da resposta inteira |
+| `LLM_COMPANY_CALLS_PER_HOUR` | ✅ | ✅ | `100` | Chamadas ao provedor por empresa por hora (`services.llm.company_calls_per_hour`). A chave é uma só para a plataforma: sem o teto, uma empresa esgotaria a cota de todas. Acima dele, aquela empresa é atendida pelo assistente por regras até a janela de uma hora passar |
+
+Chave gratuita: OpenRouter em https://openrouter.ai/keys; Google AI Studio em
+https://aistudio.google.com/apikey (com `LLM_PROVIDER=gemini`).
+
+O worker precisa das mesmas variáveis: é ele que chama a IA. O backend as usa
+para mostrar o motor em Atendimento → Configuração e para o **Testar IA**.
+
+### Importação de instalação antiga (`db:import-mysql`)
+
+Conexão `mysql_legacy`, usada só pelo comando — passe com
+`docker compose exec -e ...`:
+
+| Variável | Default |
+|----------|---------|
+| `LEGACY_DB_HOST` | `127.0.0.1` |
+| `LEGACY_DB_PORT` | `3306` |
+| `LEGACY_DB_DATABASE` | `interlinkedlog` |
+| `LEGACY_DB_USERNAME` | `interlinked` |
+| `LEGACY_DB_PASSWORD` | vazio |
 
 ### Frontend (`.env` raiz)
 
@@ -273,8 +378,8 @@ curl http://localhost:8000/up
 
 | Componente | Versão | Tipo |
 |------------|--------|------|
-| PHP | 8.4 com `pdo_mysql`, `gd` e `mbstring` | Runtime backend. `gd` é exigido pelo dompdf para embutir o logo no PDF |
-| MySQL | 8.x | Banco de dados (container `mysql:8`) |
+| PHP | 8.4 com `pdo_pgsql`, `gd`, `mbstring` e `pcntl` | Runtime backend. `gd` é exigido pelo dompdf para embutir o logo no PDF; `pcntl`, pelo timeout de job do worker. `pdo_mysql` só para `db:import-mysql` |
+| PostgreSQL | 18 | Banco de dados (container `postgres:18-alpine`), com a extensão `unaccent` (já incluída na imagem oficial; fora dela, instale os módulos `contrib`). Se ela já existe em outro schema, como o `extensions` do Supabase, a migration usa esse schema |
 | Composer | 2.x | Gerenciador de dependências PHP |
 | Node.js | 22+ | Runtime frontend |
 | Bun | 1.x (ou npm) | Gerenciador de pacotes frontend |

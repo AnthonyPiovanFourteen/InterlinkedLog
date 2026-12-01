@@ -23,7 +23,11 @@ class EloquentUserRepository implements UserRepository
 
     public function findByEmail(string $email): ?UserEntity
     {
-        $model = User::withoutGlobalScope(TenantScope::class)->where('email', $email)->first();
+        // Sem diferenciar caixa, como fazia a collation do MySQL — o índice
+        // único users_email_lower_unique garante o mesmo no PostgreSQL.
+        $model = User::withoutGlobalScope(TenantScope::class)
+            ->whereRaw('lower(email) = ?', [mb_strtolower(trim($email))])
+            ->first();
         if (! $model) {
             return null;
         }

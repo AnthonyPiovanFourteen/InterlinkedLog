@@ -4,6 +4,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useAuth } from "@/hooks/use-auth";
+import { ChatLauncher } from "@/shared/components/organisms/SupportChat";
 
 export function AppHeader() {
   const { user } = useAuth();
@@ -37,6 +38,7 @@ export function AppHeader() {
           <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input placeholder="Buscar..." className="h-8 w-48 pl-8 text-xs" />
         </div>
+        <ChatLauncher />
         <Bell className="h-4 w-4 text-muted-foreground cursor-pointer" />
         <Avatar className="h-7 w-7">
           <AvatarFallback className="bg-primary/10 text-primary text-[10px] font-semibold">

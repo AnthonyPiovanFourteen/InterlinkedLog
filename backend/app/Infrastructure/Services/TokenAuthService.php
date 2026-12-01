@@ -44,7 +44,8 @@ class TokenAuthService implements AuthService
     public function validateToken(string $token): ?array
     {
         $user = $this->userRepository->findByToken($token);
-        if (! $user) {
+        // Inativado vale na hora, não quando o token expirar.
+        if (! $user || $user->status !== 'Ativo') {
             return null;
         }
 

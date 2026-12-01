@@ -2,11 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Entities\Cnpj;
+use App\Domain\Services\CompanyWebhook;
+use App\Infrastructure\Integrations\OutboundUrlGuard;
 use App\Models\Company;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -21,6 +25,9 @@ abstract class ApiTestCase extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Nenhum teste fala com a internet: toda chamada externa (Receita,
+        // ViaCEP, provedor de IA, webhooks) precisa estar simulada.
+        Http::preventStrayRequests();
         $this->app->instance('request', Request::create('/'));
         Cache::flush();
         $this->seed();
@@ -33,6 +40,21 @@ abstract class ApiTestCase extends TestCase
 
         $this->adminToken = $login->json('token');
         $this->adminCompanyId = $login->json('user.company_id');
+    }
+
+    /**
+     * DNS controlado pelo teste para a proteção contra SSRF: host não
+     * listado resolve para um IP público de documentação.
+     *
+     * @param  array<string, string[]>  $hosts
+     */
+    protected function fakeDns(array $hosts = []): void
+    {
+        $this->app->instance(OutboundUrlGuard::class, new OutboundUrlGuard(
+            fn (string $host) => $hosts[$host] ?? ['93.184.216.34'],
+        ));
+        // O envio é singleton e guarda o verificador: precisa ser recriado.
+        $this->app->forgetInstance(CompanyWebhook::class);
     }
 
     protected function authHeaders(?string $token = null): array
@@ -110,11 +132,36 @@ abstract class ApiTestCase extends TestCase
         return $response->json('data');
     }
 
+    private int $carrierSequence = 0;
+
+    /**
+     * CNPJ fictício com dígito verificador válido e raiz própria: o cadastro
+     * único recusa CNPJ inválido e raiz repetida.
+     */
+    protected function validCnpj(int $seed, int $branch = 1): string
+    {
+        $base = sprintf('%08d%04d', 10000000 + $seed, $branch);
+        foreach ([12, 13] as $length) {
+            $weights = $length === 12
+                ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+                : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+            $sum = 0;
+            foreach (str_split($base) as $i => $digit) {
+                $sum += (int) $digit * $weights[$i];
+            }
+            $base .= ($sum % 11) < 2 ? 0 : 11 - ($sum % 11);
+        }
+
+        return Cnpj::format($base);
+    }
+
     protected function createCarrier(array $overrides = [], ?string $token = null): array
     {
+        $sequence = ++$this->carrierSequence;
+
         $response = $this->postJson('/api/v1/carriers', array_merge([
-            'name' => 'Transportadora Teste',
-            'cnpj' => '11.111.111/0001-11',
+            'name' => 'Transportadora Teste '.$sequence,
+            'cnpj' => $this->validCnpj($sequence),
             'origin_city' => 'São Paulo',
             'origin_state' => 'SP',
         ], $overrides), $this->authHeaders($token));

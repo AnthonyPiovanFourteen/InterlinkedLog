@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Domain\Entities\Carrier as CarrierEntity;
 use App\Domain\Entities\CarrierStatus;
 use App\Models\Carrier;
 use Illuminate\Database\Seeder;
@@ -35,12 +36,27 @@ class CarrierCatalogSeeder extends Seeder
     public function run(): void
     {
         foreach ($this->catalog as [$name, $city, $uf]) {
-            // Idempotente pelo nome: rodar de novo não duplica nem sobrescreve
-            // o que o usuário já ajustou (CNPJ, contato).
+            // Idempotente pela chave do nome do cadastro único: rodar de novo
+            // não duplica nem sobrescreve o que o usuário já ajustou (CNPJ,
+            // contato), e "BRASPRESS" já cadastrada conta como Braspress.
+            // Também não recria quando alguém completou o cadastro com o nome
+            // da Receita ("Braspress Transportes Urgentes" contém "Braspress").
+            $key = CarrierEntity::nameKey($name);
+            $exists = Carrier::withoutGlobalScopes()
+                ->where(fn ($q) => $q->where('name_key', $key)
+                    ->orWhere('name_key', 'like', "{$key} %")
+                    ->orWhere('name_key', 'like', "% {$key}")
+                    ->orWhere('name_key', 'like', "% {$key} %"))
+                ->exists();
+            if ($exists) {
+                continue;
+            }
+
             Carrier::withoutGlobalScopes()->firstOrCreate(
-                ['name' => $name],
+                ['name_key' => $key],
                 [
                     'id' => Str::orderedUuid()->toString(),
+                    'name' => $name,
                     'cnpj' => '',
                     'origin_city' => $city,
                     'origin_uf' => $uf,

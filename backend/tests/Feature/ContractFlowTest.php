@@ -49,7 +49,7 @@ class ContractFlowTest extends ApiTestCase
         $tenantB = $this->createTenant('b@interlinked.io');
         $carrierB = $this->postJson('/api/v1/carriers', [
             'name' => 'Transportadora do Tenant B',
-            'cnpj' => '11.111.111/0001-11',
+            'cnpj' => $this->validCnpj(901),
             'origin_city' => 'São Paulo',
             'origin_state' => 'SP',
         ], $this->authHeaders($tenantB['token']))->assertStatus(201)->json('data');

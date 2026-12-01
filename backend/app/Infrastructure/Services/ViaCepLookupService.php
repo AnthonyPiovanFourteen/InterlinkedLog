@@ -4,6 +4,8 @@ namespace App\Infrastructure\Services;
 
 use App\Domain\Exceptions\CepLookupUnavailableException;
 use App\Domain\Services\CepLookupService;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
@@ -37,7 +39,7 @@ class ViaCepLookupService implements CepLookupService
         // o detalhe só existe para CEP completo, consultado no ViaCEP.
         $detail = strlen($digits) === 8
             ? Cache::remember("cep_address:{$digits}", now()->addDays(30), function () use ($digits) {
-                $response = Http::timeout(5)->get("https://viacep.com.br/ws/{$digits}/json/");
+                $response = $this->get("https://viacep.com.br/ws/{$digits}/json/");
 
                 if ($response->failed()) {
                     throw new CepLookupUnavailableException;
@@ -79,7 +81,7 @@ class ViaCepLookupService implements CepLookupService
         }
 
         return Cache::remember("cep_lookup:{$cep}", now()->addDays(30), function () use ($cep) {
-            $response = Http::timeout(5)->get("https://viacep.com.br/ws/{$cep}/json/");
+            $response = $this->get("https://viacep.com.br/ws/{$cep}/json/");
 
             if ($response->failed()) {
                 throw new CepLookupUnavailableException;
@@ -92,5 +94,15 @@ class ViaCepLookupService implements CepLookupService
 
             return [$data['localidade'], $data['uf']];
         });
+    }
+
+    /** Timeout ou falha de rede é o serviço indisponível (503), não erro interno. */
+    private function get(string $url): Response
+    {
+        try {
+            return Http::timeout(5)->get($url);
+        } catch (ConnectionException) {
+            throw new CepLookupUnavailableException;
+        }
     }
 }

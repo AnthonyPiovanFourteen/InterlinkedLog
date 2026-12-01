@@ -62,7 +62,7 @@ class CarrierCredentialController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'carrier_id' => 'required|string',
+            'carrier_id' => 'required|uuid',
             'gateway' => 'required|string|in:'.implode(',', $this->gatewayNames()),
             'secrets' => 'required|array',
             'active' => 'sometimes|boolean',

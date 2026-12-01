@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Domain\Entities\Carrier as CarrierEntity;
 use App\Domain\Entities\CarrierStatus;
 use App\Models\Carrier;
 use App\Models\Company;
@@ -63,14 +64,14 @@ class DatabaseSeeder extends Seeder
         }
 
         $carrierData = [
-            ['Braspress', '11.222.333/0001-44', 'São Paulo', 'SP'],
-            ['Jamef', '22.333.444/0001-55', 'Belo Horizonte', 'MG'],
-            ['TNT Mercúrio', '33.444.555/0001-66', 'São Paulo', 'SP'],
-            ['Rodonaves', '44.555.666/0001-77', 'Ribeirão Preto', 'SP'],
-            ['Patrus', '55.666.777/0001-88', 'São Paulo', 'SP'],
-            ['Solistica', '66.777.888/0001-99', 'São Paulo', 'SP'],
-            ['JSL', '77.888.999/0001-00', 'São Paulo', 'SP'],
-            ['Total Express', '88.999.000/0001-11', 'São Paulo', 'SP'],
+            ['Braspress', '11.222.333/0001-81', 'São Paulo', 'SP'],
+            ['Jamef', '22.333.444/0001-81', 'Belo Horizonte', 'MG'],
+            ['TNT Mercúrio', '33.444.555/0001-81', 'São Paulo', 'SP'],
+            ['Rodonaves', '44.555.666/0001-81', 'Ribeirão Preto', 'SP'],
+            ['Patrus', '55.666.777/0001-81', 'São Paulo', 'SP'],
+            ['Solistica', '66.777.888/0001-81', 'São Paulo', 'SP'],
+            ['JSL', '77.888.999/0001-81', 'São Paulo', 'SP'],
+            ['Total Express', '88.999.000/0001-98', 'São Paulo', 'SP'],
             // Jadlog e Loggi não entram aqui: vêm do CarrierCatalogSeeder,
             // junto de Braspress e Rodonaves, porque têm adaptador de API e
             // precisam existir mesmo fora do modo demo.
@@ -78,14 +79,18 @@ class DatabaseSeeder extends Seeder
             ['Loggi', '', 'São Paulo', 'SP'],
         ];
 
+        // CNPJs fictícios, mas com dígito verificador válido: a API do cadastro
+        // único recusa CNPJ inválido, e a demonstração precisa poder editá-los.
         $carrierIds = [];
         foreach ($carrierData as [$name, $cnpj, $city, $uf]) {
             // firstOrCreate porque o catálogo de integráveis já rodou antes:
-            // Braspress, Jadlog, Loggi e Rodonaves podem já existir.
+            // Braspress, Jadlog, Loggi e Rodonaves podem já existir. A busca é
+            // pela chave do nome, a mesma do cadastro único.
             $carrier = Carrier::withoutGlobalScopes()->firstOrCreate(
-                ['name' => $name],
+                ['name_key' => CarrierEntity::nameKey($name)],
                 [
                     'id' => Str::orderedUuid()->toString(),
+                    'name' => $name,
                     'cnpj' => $cnpj,
                     'origin_city' => $city,
                     'origin_uf' => $uf,

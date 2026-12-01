@@ -13,17 +13,17 @@ fi
 MAX_ATTEMPTS=30
 attempt=0
 
-until php -r 'new PDO("mysql:host=".getenv("DB_HOST").";port=".getenv("DB_PORT").";dbname=".getenv("DB_DATABASE"), getenv("DB_USERNAME"), getenv("DB_PASSWORD"));' 2>/dev/null; do
+until php -r 'new PDO("pgsql:host=".getenv("DB_HOST").";port=".getenv("DB_PORT").";dbname=".getenv("DB_DATABASE"), getenv("DB_USERNAME"), getenv("DB_PASSWORD"));' 2>/dev/null; do
     attempt=$((attempt + 1))
     if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
-        echo "MySQL indisponível após $((MAX_ATTEMPTS * 2))s — abortando"
+        echo "PostgreSQL indisponível após $((MAX_ATTEMPTS * 2))s — abortando"
         exit 1
     fi
-    echo "Aguardando MySQL (tentativa $attempt/$MAX_ATTEMPTS)..."
+    echo "Aguardando PostgreSQL (tentativa $attempt/$MAX_ATTEMPTS)..."
     sleep 2
 done
 
-echo "MySQL disponível — rodando migrations"
+echo "PostgreSQL disponível — rodando migrations"
 php artisan migrate --force
 
 # Catalogo de transportadoras com adaptador de API: roda sempre, e idempotente.

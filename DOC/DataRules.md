@@ -5,7 +5,6 @@
 ```mermaid
 erDiagram
     companies ||--o{ users : "company_id"
-    companies ||--o{ carriers : "company_id (nullable)"
     companies ||--o{ quotations : "company_id"
     companies ||--o{ contracts : "company_id"
     companies ||--o{ audit_logs : "company_id"
@@ -31,6 +30,11 @@ erDiagram
     users ||--o{ audit_logs : "user_id"
     users ||--o{ system_logs : "user_id"
 
+    companies ||--o{ support_conversations : "company_id"
+    users |o--o{ support_conversations : "user_id (nullable)"
+    support_conversations ||--o{ support_messages : "conversation_id"
+    support_conversations ||--o{ support_ai_turns : "conversation_id"
+
     companies {
         uuid id PK
         string name
@@ -40,13 +44,15 @@ erDiagram
         string email
         string city
         string uf
+        string webhook_url
+        text webhook_secret "criptografado"
     }
 
     users {
         uuid id PK
         uuid company_id FK
         string name
-        string email UK
+        string email UK "lower(email)"
         string password "bcrypt"
         string role "Admin | Usuário"
         string status "Ativo | Inativo"
@@ -56,15 +62,42 @@ erDiagram
 
     carriers {
         uuid id PK
-        uuid company_id FK
         string name
-        string cnpj
+        string legal_name
+        string name_key
+        string cnpj "raiz única"
+        string legacy_cnpj "CNPJ inválido herdado"
         string origin_city
         string origin_uf
         string contact_name
         string contact_phone
         string contact_email
-        string status "Ativo | Inativo"
+        string status "Ativa | Inativa"
+    }
+
+    support_conversations {
+        uuid id PK
+        uuid company_id FK
+        uuid user_id FK "nullable"
+        string status "ia | humano | encerrada"
+        boolean awaiting_reply
+        datetime last_message_at
+    }
+
+    support_messages {
+        uuid id PK
+        uuid conversation_id FK
+        uuid company_id FK
+        string author "usuario | assistente | atendente"
+        text body
+        boolean needs_reply
+    }
+
+    support_ai_turns {
+        bigint id PK
+        uuid conversation_id FK
+        string role
+        json content
     }
 
     freight_tables {
@@ -158,7 +191,15 @@ Empresa raiz de cada tenant.
 | `email` | VARCHAR | S | E-mail de contato |
 | `city` | VARCHAR | S | Cidade |
 | `uf` | VARCHAR(2) | S | Estado |
+| `webhook_url` | VARCHAR(500) | S | URL do sistema da empresa (integração sistêmica). Só endereço público (HTTPS em produção), conferido ao salvar e no envio |
+| `webhook_secret` | TEXT | S | Segredo `whsec_...` do HMAC. **Criptografado** pelo cast do model (`APP_KEY`) e fora da serialização (`$hidden`) |
 | `created_at` / `updated_at` | DATETIME | S | Timestamps Laravel |
+
+**Integração sistêmica:** com `webhook_url` preenchida, a empresa recebe no
+sistema dela (ERP/CRM) os eventos do frete — `contrato.criado` e
+`rastreio.atualizado`, assinados com o `webhook_secret`. É o caso das empresas
+médias, com sistema próprio; as demais usam só o chat da plataforma. Sem URL, o
+segredo é apagado.
 
 ---
 
@@ -175,29 +216,99 @@ Usuários do sistema, sempre escopados por `company_id`.
 | `password` | VARCHAR | N | Hash bcrypt |
 | `role` | VARCHAR(30) | N | `Admin` ou `Usuário` |
 | `status` | VARCHAR(20) | N | `Ativo` ou `Inativo` |
-| `token` | VARCHAR | S | Token de sessão atual (64 chars hex) |
 | `last_access_at` | TIMESTAMP | S | Último acesso |
 
-**Índices:** PK `id`, UK `email`
+> O token de sessão não fica em `users`: vive no cache (`user_token:{token}` →
+> id do usuário, validade de 1 dia), e é revogado ao inativar ou excluir o
+> usuário.
+
+**Índices:** PK `id`, UK `email`, UK `users_email_lower_unique` em `lower(email)`
+(e-mail único sem diferenciar caixa, como fazia a collation do MySQL)
+
+**Permissões e sessão:** só `Admin` cria, exclui e muda `role` ou `status`;
+usuário comum altera só o próprio `name`; admin não muda o próprio
+`role` nem `status`. Usuário que passa a `Inativo` ou é excluído tem o token
+revogado na hora, e a validação do token confere `status = 'Ativo'`.
 
 ---
 
 ## Tabela: `carriers`
 
-Transportadoras cadastradas. `company_id` é nullable — transportadoras podem ser compartilhadas globalmente ou ser de um tenant específico.
+**Cadastro único de transportadoras**, global: uma linha por empresa
+transportadora, compartilhada por todos os tenants (a coluna `company_id` saiu
+em `2026_08_24_000002`). O que é privado por tenant é a tabela de frete e a
+credencial de API.
 
 | Coluna | Tipo | Null | Descrição |
 |--------|------|------|-----------|
 | `id` | UUID | N | Chave primária |
-| `company_id` | UUID | S | FK → `companies.id` (cascade delete) |
-| `name` | VARCHAR | N | Nome da transportadora |
-| `cnpj` | VARCHAR(18) | N | CNPJ |
+| `name` | VARCHAR | N | Nome (fantasia) da transportadora |
+| `legal_name` | VARCHAR | S | Razão social |
+| `name_key` | VARCHAR | N | Nome normalizado: sem acento, caixa, pontuação e sufixo societário (`Carrier::nameKey()`) |
+| `cnpj` | VARCHAR(18) | N | CNPJ válido com máscara canônica, ou vazio (catálogo de integráveis, ou CNPJ herdado inválido) |
+| `legacy_cnpj` | VARCHAR(30) | S | CNPJ **inválido** herdado do sistema antigo, que aceitava qualquer texto ("N/A", zeros, dígito errado). Só registro: não é identidade, não agrupa duplicatas e não aparece na API |
 | `origin_city` | VARCHAR | N | Cidade de origem operacional |
 | `origin_uf` | VARCHAR(2) | N | Estado de origem |
 | `contact_name` | VARCHAR | S | Nome do contato |
 | `contact_phone` | VARCHAR | S | Telefone do contato |
 | `contact_email` | VARCHAR | S | E-mail do contato |
-| `status` | VARCHAR(20) | N | `Ativo` ou `Inativo` |
+| `status` | VARCHAR(20) | N | `Ativa` ou `Inativa` |
+
+**Índices:** `name_key`; `carriers_cnpj_root_unique` — único em
+`substr(cnpj, 1, 10)` onde `cnpj <> ''`; `carriers_name_key_without_cnpj_unique`
+— único em `name_key` onde `cnpj = ''`.
+
+**Regras de identidade:**
+
+- A identidade é a **raiz do CNPJ** (8 primeiros caracteres). Com a máscara
+  canônica (`XX.XXX.XXX/XXXX-DV`), a raiz são os 10 primeiros caracteres da
+  coluna. Matriz e filiais são a mesma transportadora.
+- Sem CNPJ, vale o `name_key`. Homônimos com raízes de CNPJ diferentes são
+  empresas diferentes e são permitidos.
+- O CNPJ é validado com dígito verificador (`Domain/Entities/Cnpj.php`) e aceita
+  o formato **alfanumérico** da Receita (IN RFB 2.229/2024, emitido desde julho
+  de 2026): 12 posições `0-9`/`A-Z` e dois dígitos verificadores numéricos,
+  pelo mesmo módulo 11 com cada caractere valendo o código ASCII menos 48.
+- CNPJ inválido herdado não é identidade: vai para `legacy_cnpj` e o cadastro
+  fica com `cnpj = ''`. Duas transportadoras com o mesmo CNPJ fictício **não**
+  são fundidas por causa dele.
+- Cadastro sem CNPJ pode ser completado. O CNPJ preenchido pode ser corrigido
+  enquanto nenhuma outra empresa usa a transportadora. CNPJ novo, nos dois
+  casos, é conferido na Receita (BrasilAPI): o nome do cadastro precisa bater
+  com o nome fantasia ou a razão social. Sem resposta da Receita não há como
+  conferir, e a alteração passa.
+- Completar o CNPJ é uma escrita condicional (`UPDATE carriers SET cnpj = ?
+  WHERE id = ? AND cnpj = ''`): de duas empresas completando ao mesmo tempo, só
+  uma grava.
+- **Cadastro compartilhado:** enquanto outra empresa usa a transportadora
+  (tabela de frete, contrato, cotação ou credencial — contados por query
+  builder, sem escopo de tenant), uma empresa só completa campos vazios.
+  Renomear, inativar ou trocar valor preenchido é recusado (`409`); reativar é
+  sempre permitido.
+- Transportadora em uso por **qualquer** empresa não é excluída. A garantia é
+  do banco: as FKs de `freight_tables`, `quotation_results`, `contracts` e
+  `carrier_credentials` para `carriers` são **`RESTRICT`** (até a migration
+  `create_carrier_registry` eram `CASCADE`, e excluir a transportadora apagava
+  dados de todas as empresas). Para deixar de usá-la, a empresa inativa as
+  próprias tabelas de frete e integrações.
+
+**Unificação de duplicatas** (`CarrierRegistryConsolidator`, rodado pela
+migration `create_carrier_registry` e pelo `db:import-mysql`): primeiro
+normaliza — `name_key`, máscara do CNPJ válido, e CNPJ inválido movido para
+`legacy_cnpj`. Depois agrupa por raiz de CNPJ **válido** e, sem CNPJ, por
+`name_key` (um cadastro sem CNPJ se junta a um com CNPJ de mesmo nome quando só
+existe uma raiz com esse nome). Mantém o cadastro com CNPJ, depois o mais
+antigo; preenche os campos vazios dele com os das duplicatas (e fica `Ativa` se
+alguma duplicata estava); reponta `freight_tables`, `quotation_results`,
+`contracts` e `carrier_credentials` e apaga as duplicatas. Credencial repetida
+da mesma empresa: fica uma só — a ativa antes da inativa, depois a do cadastro
+mantido, depois a mais recente. Se a mesma empresa tiver tabelas de frete com a
+mesma vigência nos dois cadastros, **aborta** pedindo ajuste manual.
+
+O `CarrierCatalogSeeder` (catálogo das integráveis, roda em todo boot) não
+recria um item quando já existe cadastro cujo `name_key` o contém —
+"Braspress Transportes Urgentes", completado com o nome da Receita, conta como
+"Braspress".
 
 ---
 
@@ -208,11 +319,20 @@ Tabelas de frete por transportadora.
 | Coluna | Tipo | Null | Descrição |
 |--------|------|------|-----------|
 | `id` | UUID | N | Chave primária |
-| `carrier_id` | UUID | N | FK → `carriers.id` (cascade delete) |
+| `carrier_id` | UUID | N | FK → `carriers.id` (**restrict** on delete — era cascade) |
+| `company_id` | UUID | N | FK → `companies.id`; `TenantScoped` |
 | `name` | VARCHAR | N | Nome identificador da tabela |
 | `valid_from` | DATE | N | Início da vigência |
 | `valid_until` | DATE | N | Fim da vigência |
 | `status` | VARCHAR(20) | N | `Ativa` ou `Inativa` |
+
+**Único:** `(carrier_id, company_id, valid_from)`.
+
+**Escolha da tabela na cotação:** com mais de uma tabela `Ativa` da mesma
+transportadora cobrindo a rota, vale a vigente hoje e, entre as vigentes, a de
+`valid_from` mais recente — escolha determinística. **Pendência conhecida:** a
+vigência ordena, mas não filtra; se a única tabela ativa que cobre a rota
+estiver vencida, ela ainda é usada.
 
 ---
 
@@ -228,6 +348,10 @@ Rotas cobertas por uma tabela de frete.
 | `origin_uf` | VARCHAR(2) | Estado de origem |
 | `destination_city` | VARCHAR | Cidade de destino |
 | `destination_uf` | VARCHAR(2) | Estado de destino |
+
+**Índice:** `freight_table_routes_destination_key_index` em
+`(destination_uf, lower(immutable_unaccent(destination_city)))` — a busca da
+rota pelo motor de cotação ignora acento e caixa (ver "Comparação de texto").
 
 ---
 
@@ -284,6 +408,11 @@ Cotações de frete geradas pelo sistema.
 | `status` | VARCHAR(20) | N | `VALIDA`, `CONTRATADA`, `EXPIRADA`, `CANCELADA` |
 | `valid_until` | DATE | N | Validade de 7 dias a partir da criação |
 
+**Limites:** os das colunas — `weight` até 999.999,99, `volume` até 99.999,999,
+`cargo_value` até 99.999.999,99 e `boxes` até 100.000 (constantes em
+`Domain\Entities\Quotation`). A API e o chat validam antes do `INSERT`, que o
+PostgreSQL recusaria (antes, erro 500).
+
 **Ciclo de vida do status:**
 ```
 VALIDA (7 dias) → CONTRATADA / EXPIRADA / CANCELADA
@@ -299,7 +428,7 @@ Resultados do motor de cotação para cada transportadora.
 |--------|------|-----------|
 | `id` | UUID | Chave primária |
 | `quotation_id` | UUID | FK → `quotations.id` |
-| `carrier_id` | UUID | FK → `carriers.id` |
+| `carrier_id` | UUID | FK → `carriers.id` (**restrict** on delete) |
 | `carrier_name` | VARCHAR | Nome da transportadora (desnormalizado) |
 | `freight_value` | DECIMAL(10,2) | Frete base |
 | `fees` | DECIMAL(10,2) | Total de taxas |
@@ -346,7 +475,7 @@ a credencial e o preço) é de cada empresa.
 |--------|------|-----------|
 | `id` | UUID | Chave primária |
 | `company_id` | UUID | FK → `companies.id` · **NOT NULL** · `TenantScoped` |
-| `carrier_id` | UUID | FK → `carriers.id` |
+| `carrier_id` | UUID | FK → `carriers.id` (**restrict** on delete) |
 | `gateway` | VARCHAR(50) | Adaptador: `braspress`, `jadlog`, `jamef`, `loggi`, `rodonaves` |
 | `secrets` | TEXT | **Criptografado** (`encrypted:array`). Nunca retorna em resposta |
 | `active` | BOOLEAN | Integração ligada |
@@ -364,7 +493,7 @@ Contratos gerados a partir de cotações aprovadas.
 | `id` | UUID | N | Chave primária |
 | `company_id` | UUID | N | FK → `companies.id` |
 | `quotation_id` | UUID | N | FK → `quotations.id` |
-| `carrier_id` | UUID | N | FK → `carriers.id` |
+| `carrier_id` | UUID | N | FK → `carriers.id` (**restrict** on delete) |
 | `carrier_name` | VARCHAR | N | Nome (desnormalizado para histórico) |
 | `nf_number` | VARCHAR(20) | N | Número da NF |
 | `origin_city` | VARCHAR | N | Cidade de origem |
@@ -458,6 +587,135 @@ Assinaturas de plano por empresa (estrutura preparada para SaaS).
 
 ---
 
+## Tabela: `support_conversations`
+
+Conversas do chat com IA dentro da plataforma — uma por usuário de cada vez.
+`TenantScoped`.
+
+| Coluna | Tipo | Null | Descrição |
+|--------|------|------|-----------|
+| `id` | UUID | N | Chave primária |
+| `company_id` | UUID | N | FK → `companies.id` (cascade delete) |
+| `user_id` | UUID | S | FK → `users.id` (null on delete) — quem abriu o chat. Usuário excluído: a conversa fica no histórico, sem autor |
+| `status` | VARCHAR(20) | N | `ia` (padrão), `humano` ou `encerrada` |
+| `awaiting_reply` | BOOLEAN | N | Há mensagem esperando a resposta da IA (a tela mostra "digitando…" e consulta de novo). Derivado: `status = 'ia'` e alguma mensagem com `needs_reply` |
+| `last_message_at` | DATETIME | S | Última mensagem |
+| `created_at` / `updated_at` | DATETIME | S | Timestamps |
+
+**Índices:** `(company_id, status)`, `(company_id, user_id, status)`
+
+**Ciclo de vida:** `ia` ⇄ `humano` → `encerrada`. Em `humano` a IA não
+responde: a conversa foi passada ao administrador da empresa — pela IA, pelas
+regras ou porque ele assumiu —, e a resposta dele também a leva para `humano`.
+`encerrada` não volta — **Nova conversa** encerra a atual, e a próxima mensagem
+abre outra. A conversa com a IA parada há mais de 24h é encerrada quando chega
+a próxima mensagem, que abre outra (mantém limitada a transcrição reenviada ao
+modelo); conversa esperando o administrador não expira.
+
+**Uma conversa aberta por usuário:** uma trava por usuário (`Cache::lock`)
+impede que duas mensagens simultâneas (duas abas) abram duas. Status e
+`awaiting_reply` são gravados de forma pontual, sem regravar a linha a partir
+de uma leitura antiga — o job da resposta e o administrador escrevem na mesma
+linha. O status muda com `changeStatus`, condicional ao status de origem no
+próprio `UPDATE` (responder ou mudar para `ia`/`humano` só a partir de `ia` ou
+`humano`; encerrar, sempre). O `awaiting_reply` é recalculado pelo
+`refreshAwaiting` num único `UPDATE` a partir das mensagens: calcular antes e
+gravar depois deixaria uma resposta que termina junto com uma mensagem nova
+apagar o "digitando…" dela.
+
+**Visibilidade na API:** admin vê todas as da empresa; usuário comum, só as
+próprias.
+
+---
+
+## Tabela: `support_messages`
+
+Mensagens visíveis da conversa — o que aparece no chat. `TenantScoped`.
+
+| Coluna | Tipo | Null | Descrição |
+|--------|------|------|-----------|
+| `id` | UUID | N | Chave primária |
+| `conversation_id` | UUID | N | FK → `support_conversations.id` (cascade delete) |
+| `company_id` | UUID | N | FK → `companies.id` (cascade delete) |
+| `author` | VARCHAR(20) | N | `usuario`, `assistente` (IA ou regras) ou `atendente` (administrador da empresa) |
+| `body` | TEXT | N | Texto |
+| `needs_reply` | BOOLEAN | N | Mensagem do usuário que foi para a IA e ainda não teve a resposta tratada (padrão `false`) |
+| `created_at` | DATETIME | S | Data/hora |
+
+**Índice:** `(conversation_id, created_at)`
+
+**Espera da resposta:** mensagem do usuário enviada com a conversa em `ia` entra
+com `needs_reply = true`. O job da resposta fecha a espera com o
+`completeReply`, numa transação: trava a linha da mensagem do usuário
+(`lockForUpdate`), grava a resposta e a troca com o modelo e marca
+`needs_reply = false`. Se a mensagem já estava tratada, não grava nada — um job
+repetido (worker morto depois de responder) não responde duas vezes.
+
+---
+
+## Tabela: `support_ai_turns`
+
+Transcrição da conversa com o modelo **como foi enviada** no formato da OpenAI:
+mensagens do usuário, do assistente (com as chamadas de ferramenta e os campos
+próprios do provedor, como a assinatura do raciocínio do Gemini ou os
+`reasoning_details` do OpenRouter) e as respostas das ferramentas.
+**Append-only** — a mensagem do assistente volta ao provedor sem alteração. A
+transcrição inteira fica guardada; a cada chamada vão ao modelo só as últimas
+40 entradas, em no máximo ~24.000 caracteres, sempre a partir de uma mensagem
+do usuário. Uma troca é gravada inteira numa transação, e toda chamada de
+ferramenta tem a resposta dela logo depois — senão o provedor recusaria o
+histórico.
+
+Quem grava a troca é o job da resposta, junto com a mensagem do assistente
+(`completeReply`) e só se a resposta for entregue: resposta descartada não
+entra, só a mensagem do usuário. As mensagens trocadas com o administrador
+também entram, para a IA ter o contexto se a conversa voltar para ela: a do
+usuário enviada em `humano` como `user`, com o prefixo "(mensagem enviada ao
+administrador)", e a resposta do administrador como `assistant`, com o prefixo
+"(resposta do administrador da empresa)".
+
+Sem `company_id` e sem escopo de tenant: só é lida a partir da conversa, que já
+é do tenant.
+
+| Coluna | Tipo | Descrição |
+|--------|------|-----------|
+| `id` | BIGINT | Chave primária (autoincremento — define a ordem) |
+| `conversation_id` | UUID | FK → `support_conversations.id` (cascade delete) |
+| `role` | VARCHAR(10) | `user`, `assistant` ou `tool` |
+| `content` | JSON | A mensagem inteira, como foi trocada com o provedor |
+| `created_at` | DATETIME | Data/hora |
+
+---
+
+## Comparação de texto e tipos (PostgreSQL)
+
+No MySQL a collation `utf8mb4_unicode_ci` fazia o `LIKE` ignorar acento e caixa
+e o índice único de e-mail ignorar caixa. O PostgreSQL compara byte a byte, então
+essas garantias passaram a ser explícitas (migration `postgres_text_matching`):
+
+| Objeto | Para quê |
+|---|---|
+| Extensão `unaccent` | Remove acentos |
+| Função `immutable_unaccent(text)` | Versão `IMMUTABLE` da `unaccent()` (que é `STABLE`) — pode entrar em índice funcional |
+| `freight_table_routes_destination_key_index` | Busca da rota por `(destination_uf, lower(immutable_unaccent(destination_city)))` |
+| `users_email_lower_unique` | E-mail único sem diferenciar caixa |
+
+Nos repositórios, a comparação usa `App\Infrastructure\Persistence\TextMatch`:
+`equals` (igualdade sem acento nem caixa: rota, origem da transportadora) e
+`contains` (busca por trecho com `ilike`: listagem de cotações). Em outro driver
+(o smoke test em SQLite) cai no `LIKE`, e a migration não faz nada.
+
+> O motor de cotação ainda valida a rota em PHP, diferenciando acento — a
+> camada SQL encontra a rota, mas a cotação não casa "Marilia" com "Marília".
+> Pendência ao mantenedor, não alterada pela troca de banco.
+
+**Tipos:** as chaves são `uuid` nativo (texto malformado comparado com `uuid` é
+erro `22P02`, que aborta a transação — por isso a validação na rota e no corpo,
+ver APISpecification) e `boolean` é boolean de verdade (o MySQL guardava
+`tinyint`).
+
+---
+
 ## Migrations
 
 14 migrations criadas em `2026-06-16`, executadas em ordem sequencial:
@@ -479,6 +737,14 @@ Assinaturas de plano por empresa (estrutura preparada para SaaS).
 | 013 | `create_audit_logs_table` | Tabela `audit_logs` (FK companies, users) |
 | 014 | `create_system_logs_table` | Tabela `system_logs` (FK companies, users) |
 
+Migrations de `2026-12-01` (PostgreSQL, cadastro único, atendimento):
+
+| Migration | O que faz |
+|-----------|-----------|
+| `postgres_text_matching` | Extensão `unaccent`, função `immutable_unaccent`, índice da rota por cidade normalizada, e-mail único em `lower(email)`. Só em PostgreSQL. Se a extensão já existe em outro schema (o Supabase usa `extensions`), a função aponta para ele |
+| `create_carrier_registry` | `carriers.legal_name`, `carriers.name_key` e `carriers.legacy_cnpj`; FKs de `freight_tables`, `quotation_results`, `contracts` e `carrier_credentials` para `carriers` passam de `CASCADE` a `RESTRICT`; move CNPJ inválido para `legacy_cnpj` e unifica as duplicatas existentes; índices únicos de raiz de CNPJ e de nome sem CNPJ |
+| `create_customer_support` | `companies.webhook_url` e `companies.webhook_secret`; tabelas `support_conversations`, `support_messages` e `support_ai_turns` |
+
 ### Comandos
 
 ```bash
@@ -486,8 +752,8 @@ Assinaturas de plano por empresa (estrutura preparada para SaaS).
 cd backend
 php artisan migrate
 
-# Rollback completo
-php artisan migrate:rollback --step=14
+# Rollback completo (todas as migrations, não só as 14 iniciais)
+php artisan migrate:reset
 
 # Recriar banco do zero (dev)
 php artisan migrate:fresh
