@@ -40,7 +40,7 @@ class CreateAdminCommand extends Command
             return self::FAILURE;
         }
 
-        if (User::withoutGlobalScopes()->where('email', $email)->exists()) {
+        if (User::withoutGlobalScopes()->whereRaw('lower(email) = ?', [mb_strtolower($email)])->exists()) {
             $this->warn("Já existe usuário com o e-mail {$email} — nada a fazer.");
 
             return self::SUCCESS;

@@ -1,38 +1,50 @@
 services:
-  mysql:
-    image: mysql:8
+  postgres:
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-interlinked-root}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-interlinkedlog}
-      MYSQL_USER: ${MYSQL_USER:-interlinked}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-interlinked}
+      POSTGRES_DB: ${POSTGRES_DB:-interlinkedlog}
+      POSTGRES_USER: ${POSTGRES_USER:-interlinked}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-interlinked}
+      # Banco em UTF-8 com collation neutra: a comparacao sem acento fica a
+      # cargo da extensao unaccent (migration propria), nao da collation.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
     volumes:
-      - mysql-data:/var/lib/mysql
-      - ./mysql-init:/docker-entrypoint-initdb.d:ro
+      # A partir da imagem 18 o volume e /var/lib/postgresql (o PGDATA fica
+      # num subdiretorio por versao, o que facilita o pg_upgrade).
+      - postgres-data:/var/lib/postgresql
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    # So na interface local: o banco nao precisa ficar exposto na rede.
     ports:
-      - "3306:3306"
+      - "127.0.0.1:5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      # -h 127.0.0.1: pelo socket, o servidor temporário do initdb já responde
+      # "pronto" antes de o banco estar de fato disponível na rede.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 20
-      start_period: 30s
+      start_period: 20s
 
   backend:
     build: ./backend
     environment:
       APP_ENV: ${APP_ENV:-production}
       APP_DEBUG: ${APP_DEBUG:-false}
-      APP_URL: http://localhost:3000
+      # Endereço público (identifica o app no painel do OpenRouter).
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      # Maior que o timeout do AnswerChatMessageJob (180s): com retry_after
+      # menor, outro worker pegaria o job ainda em andamento e o usuário
+      # receberia a resposta duas vezes.
+      DB_QUEUE_RETRY_AFTER: ${DB_QUEUE_RETRY_AFTER:-240}
       APP_KEY: ${APP_KEY:-base64:RznMgFB/a8l7NtPJYyrrQ9P6/YyWUfLFZ9BKjyyHZR8=}
       LOG_CHANNEL: stack
-      DB_CONNECTION: mysql
-      DB_HOST: mysql
-      DB_PORT: 3306
-      DB_DATABASE: ${MYSQL_DATABASE:-interlinkedlog}
-      DB_USERNAME: ${MYSQL_USER:-interlinked}
-      DB_PASSWORD: ${MYSQL_PASSWORD:-interlinked}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${POSTGRES_DB:-interlinkedlog}
+      DB_USERNAME: ${POSTGRES_USER:-interlinked}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-interlinked}
       CACHE_STORE: database
       SESSION_DRIVER: database
       QUEUE_CONNECTION: database
@@ -44,8 +56,16 @@ services:
       ADMIN_NAME: ${ADMIN_NAME:-Administrador}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Chat com IA (OpenRouter ou Google AI Studio). Sem LLM_API_KEY o chat
+      # responde por regras. A chave fica só no servidor.
+      LLM_PROVIDER: ${LLM_PROVIDER:-openrouter}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-60}
+      LLM_COMPANY_CALLS_PER_HOUR: ${LLM_COMPANY_CALLS_PER_HOUR:-100}
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
     restart: unless-stopped
     healthcheck:
@@ -66,38 +86,50 @@ services:
     environment:
       APP_ENV: testing
       APP_KEY: ${APP_KEY:-base64:RznMgFB/a8l7NtPJYyrrQ9P6/YyWUfLFZ9BKjyyHZR8=}
-      DB_CONNECTION: mysql
-      DB_HOST: mysql
-      DB_PORT: 3306
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
       DB_DATABASE: interlinkedlog_test
-      DB_USERNAME: ${MYSQL_USER:-interlinked}
-      DB_PASSWORD: ${MYSQL_PASSWORD:-interlinked}
+      DB_USERNAME: ${POSTGRES_USER:-interlinked}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-interlinked}
       CACHE_STORE: array
       QUEUE_CONNECTION: sync
       SESSION_DRIVER: array
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
     command: sh -c "touch .env && php artisan test"
 
   worker:
     build:
       context: ./backend
+    # --timeout por job: o AnswerChatMessageJob declara o seu (180s), já
+    # que a IA com ferramentas pode levar mais que uma cotação.
     command: sh -c "php artisan queue:work --tries=1 --timeout=60 --sleep=2"
     environment:
       APP_ENV: ${APP_ENV:-production}
       APP_DEBUG: ${APP_DEBUG:-false}
       APP_KEY: ${APP_KEY:-base64:RznMgFB/a8l7NtPJYyrrQ9P6/YyWUfLFZ9BKjyyHZR8=}
       LOG_CHANNEL: stack
-      DB_CONNECTION: mysql
-      DB_HOST: mysql
-      DB_PORT: 3306
-      DB_DATABASE: ${MYSQL_DATABASE:-interlinkedlog}
-      DB_USERNAME: ${MYSQL_USER:-interlinked}
-      DB_PASSWORD: ${MYSQL_PASSWORD:-interlinked}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${POSTGRES_DB:-interlinkedlog}
+      DB_USERNAME: ${POSTGRES_USER:-interlinked}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-interlinked}
       CACHE_STORE: database
       SESSION_DRIVER: database
       QUEUE_CONNECTION: database
+      DB_QUEUE_RETRY_AFTER: ${DB_QUEUE_RETRY_AFTER:-240}
+      # O worker é quem chama a IA: precisa das mesmas variáveis do backend
+      # (APP_URL identifica o app no painel do OpenRouter).
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openrouter}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-60}
+      LLM_COMPANY_CALLS_PER_HOUR: ${LLM_COMPANY_CALLS_PER_HOUR:-100}
     depends_on:
       backend:
         condition: service_healthy
@@ -118,7 +150,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  mysql-data:
+  postgres-data:
 
 networks:
   default:

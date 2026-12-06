@@ -14,6 +14,19 @@ class Quotation
 
     public const STATUS_CANCELLED = 'CANCELADA';
 
+    /*
+     * Maiores valores que as colunas guardam (decimal(8,2), decimal(10,2),
+     * decimal(8,3)). Acima disso o PostgreSQL recusa o INSERT (SQLSTATE 22003)
+     * e a cotação virava erro 500.
+     */
+    public const MAX_WEIGHT = 999999.99;
+
+    public const MAX_VOLUME = 99999.999;
+
+    public const MAX_MONEY = 99999999.99;
+
+    public const MAX_BOXES = 100000;
+
     public function __construct(
         public readonly ?string $id,
         public readonly string $companyId,

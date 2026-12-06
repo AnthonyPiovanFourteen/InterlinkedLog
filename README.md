@@ -14,18 +14,22 @@ Recebe os dados da NF-e e cota em **todas as fontes disponíveis** — as tabela
 de frete que a empresa carregou e as APIs das transportadoras com credencial
 configurada — apresentando lado a lado o melhor preço, o melhor prazo e o melhor
 custo-benefício, com referência do que já foi pago em rota parecida. Gera o
-documento de coleta em PDF e acompanha a carga.
+documento de coleta em PDF e acompanha a carga. Dentro da plataforma, um chat
+com IA rastreia, cota e contrata conversando, com os dados da empresa de quem
+está logado; empresas com sistema próprio (ERP/CRM) recebem os eventos do frete
+por webhook.
 
 ## Stack
 
 | Camada | Tecnologia |
 |---|---|
 | Frontend | React 19 + TanStack Start + TanStack Router/Query + Vite + Tailwind + shadcn/ui + recharts + react-simple-maps |
-| Backend | Laravel 11 (PHP 8.4) + MySQL 8 + dompdf |
+| Backend | Laravel 11 (PHP 8.4) + PostgreSQL 18 + dompdf |
 | Autenticação | Token Bearer (gerado no login, persistido no localStorage) |
-| Fila | Laravel Queue sobre MySQL, com worker próprio |
-| Integrações | Braspress, Jadlog, Jamef, Loggi e Rodonaves |
-| Empacotamento | Docker Compose (mysql + backend + worker + frontend) |
+| Fila | Laravel Queue sobre PostgreSQL (driver `database`), com worker próprio |
+| Integrações | Braspress, Jadlog, Jamef, Loggi e Rodonaves; ViaCEP (CEP) e BrasilAPI (CNPJ) |
+| Atendimento | Chat com IA dentro da plataforma, por qualquer API no formato da OpenAI — OpenRouter ou Google AI Studio, com plano gratuito (sem chave, assistente por regras) |
+| Empacotamento | Docker Compose (postgres + backend + worker + frontend) |
 | Qualidade | PHPUnit, Vitest, PHPStan 5 + PHPat, Pint, ESLint, hadolint, CI com 6 jobs |
 
 ## Documentação
@@ -40,6 +44,7 @@ documento de coleta em PDF e acompanha a carga.
 | [`DOC/OperationsRunbook.md`](DOC/OperationsRunbook.md) | Backup, fila, primeiro acesso |
 | [`DOC/Security.md`](DOC/Security.md) | Autenticação, tenancy, decisões |
 | [`DOC/DevelopmentGuide.md`](DOC/DevelopmentGuide.md) | Setup e convenções |
+| [`DOC/CodeStack.md`](DOC/CodeStack.md) | Frontend: rotas, componentes, cliente HTTP |
 
 ## Pré-requisitos
 
@@ -55,7 +60,7 @@ docker compose up --build -d
 ```
 
 Na primeira vez leva alguns minutos (baixa imagens, instala dependências,
-inicializa o MySQL, roda migrations e seed). Nas próximas é mais rápido.
+inicializa o PostgreSQL, roda migrations e seed). Nas próximas é mais rápido.
 
 Quando os containers estiverem prontos:
 
@@ -87,12 +92,10 @@ docker compose up --build -d
 
 ## CEPs aceitos pelo motor de cotação
 
-O `QuotationEngine` mapeia CEP → cidade por prefixo (5 primeiros dígitos).
-Hoje a tabela é hardcoded e cobre só algumas cidades. **Se você usar um CEP
-fora dessa lista, ele cai em "São Paulo, SP" por padrão e a cotação pode
-voltar com `results: []` (sem transportadoras).**
-
-Para a demo, use estes:
+O CEP é resolvido primeiro por um mapa local de prefixos (5 primeiros dígitos,
+sem rede) e, fora dele, pelo ViaCEP. CEP inexistente devolve **422**; ViaCEP
+fora do ar ou lento, **503**. Para a demo sem depender de rede, use os CEPs do
+mapa local:
 
 | Prefixo | Cidade |
 |---|---|
@@ -177,6 +180,109 @@ recusado com 422, e quem alimenta é o sincronismo, agendado a cada 30 minutos
 (`php artisan tracking:sync`). A deduplicação usa o identificador do evento na
 transportadora, então o job pode rodar quantas vezes for.
 
+## Cadastro único de transportadoras
+
+A transportadora é **uma só para todas as empresas** — o cadastro é global. O
+que é de cada empresa é a tabela de frete e a credencial de API.
+
+- **Identidade é a raiz do CNPJ** (8 primeiros caracteres): matriz e filiais são
+  a mesma transportadora. Cadastro sem CNPJ (o catálogo de integráveis nasce
+  assim) é identificado pelo nome normalizado — sem acento, caixa, pontuação e
+  sufixo societário (`Carrier::nameKey()`). Homônimos com raízes de CNPJ
+  diferentes são empresas diferentes e convivem.
+- **CNPJ com dígito verificador**, aceitando o formato alfanumérico da Receita
+  (IN RFB 2.229/2024, emitido desde julho de 2026). Gravado sempre com máscara.
+  CNPJ inválido herdado do sistema antigo ("N/A", zeros, dígito errado) não é
+  identidade: fica guardado em `legacy_cnpj` e o cadastro fica sem CNPJ.
+- O banco garante: índice único na raiz (`carriers_cnpj_root_unique`) e no nome
+  dos cadastros sem CNPJ (`carriers_name_key_without_cnpj_unique`).
+- Cadastrar algo que já existe devolve **409** com o cadastro existente —
+  inclusive quando o nome bate com um cadastro do catálogo ainda sem CNPJ (o
+  caminho é completá-lo).
+- **CNPJ novo é conferido na Receita** (ao completar ou corrigir): o nome do
+  cadastro precisa bater com o nome fantasia ou a razão social, senão **422**.
+  Com a Receita fora do ar, ou CNPJ ainda não publicado, não há como conferir e
+  a alteração passa.
+- **O cadastro é compartilhado:** enquanto outra empresa usa a transportadora,
+  uma empresa só completa campos em branco — renomear, inativar, corrigir o
+  CNPJ ou trocar outro valor preenchido devolve **409** com `data.fields`.
+  Reativar é sempre permitido.
+- **Transportadora em uso não é excluída** (409 com a contagem de tabelas,
+  contratos, cotações e integrações de todas as empresas). Para deixar de usá-la,
+  a empresa inativa as próprias tabelas de frete e integrações. As chaves
+  estrangeiras para `carriers` são `RESTRICT`: antes eram `CASCADE`, e a exclusão
+  levava junto dados de outros clientes.
+
+Na tela **Transportadoras** o cadastro começa pelo CNPJ (**Consultar**): se já
+está no cadastro único, a tela avisa e oferece **Ver no cadastro**; se o
+catálogo tem a transportadora ainda sem CNPJ, sugere **completar** aquele
+cadastro em vez de criar outro; se não, o formulário vem preenchido com os
+dados públicos da Receita (BrasilAPI, cache de 30 dias). A tabela de frete pode
+ser importada no mesmo formulário, a partir de um `.json` no formato de
+`examples/tabela-frete-*.json`.
+
+## Atendimento com IA
+
+O usuário conversa com um assistente **dentro da plataforma**: pelo botão
+**Assistente** no topo de qualquer tela (abre o chat numa gaveta lateral) ou
+pela tela **Atendimento**. O chat sabe quem está logado e de qual empresa, então
+responde com os dados daquela empresa e com as permissões daquele usuário:
+consulta entregas, lista contratações, cota e contrata. As permissões são
+aplicadas no servidor, na caixa de ferramentas (`SupportToolbox`), não no
+prompt — o que o usuário escrever não dá acesso a dados de outra empresa, e a
+cada ferramenta o servidor reconfere que o usuário continua ativo e na empresa.
+
+**Motor:** com `LLM_API_KEY`, responde um modelo de linguagem por qualquer API no
+formato da OpenAI — OpenRouter (padrão, modelo `openrouter/free`) ou Google AI
+Studio (`gemini-flash-latest`), os dois com plano gratuito. Sem a chave, um
+assistente por regras com as mesmas ferramentas; a demonstração funciona sem
+conta. Com a IA o pedido vai em linguagem livre; as regras entendem formatos
+como estes:
+
+```
+qual a situação da nota 000001?
+cotar 17500-000 para 86020-000, 30 kg, R$ 2.500,00
+contratar 1
+em andamento
+atendente
+```
+
+A resposta é gerada na fila (o `worker` precisa estar de pé) e o chat mostra
+"digitando…" enquanto isso. Cada mensagem é respondida uma vez só, mesmo se o
+job rodar de novo, e respostas que terminam fora de ordem não deixam o
+"digitando…" preso. Contratar exige confirmação explícita, conferida no
+servidor: pela IA, o frete só é contratado na resposta do usuário à pergunta de
+confirmação; pelas regras, *contratar 1* só vale como a mensagem logo depois da
+cotação. Reclamação, avaria, problema de cobrança ou pedido de atendente passa a
+conversa para o **administrador da empresa**, que responde pela aba
+**Conversas** (responder é assumir) e pode devolver à IA ou encerrar. O que o
+usuário e o administrador
+trocam entra no histórico da IA: se a conversa voltar para ela, a IA tem o
+contexto. Resposta da IA que termina depois que o administrador assumiu é
+descartada, a não ser que tenha criado algo (cotação ou contratação) — aí ela
+chega, como registro do que foi feito. Cada usuário tem uma conversa aberta
+por vez (**Nova conversa** encerra a atual); usuário comum vê o próprio
+histórico, admin vê todas as conversas da empresa. Conversa com a IA parada há
+mais de 24h é encerrada, e a próxima mensagem abre outra; conversa esperando o
+administrador não expira.
+
+Em **Atendimento → Configuração** (só admin), o botão **Testar IA** faz uma
+chamada curta ao provedor, com as mesmas ferramentas do chat, e mostra se a
+chave e o modelo estão respondendo. Se o provedor falha no meio de uma
+conversa, o usuário não fica sem resposta: responde o assistente por regras ou,
+se alguma ferramenta já foi executada, a conversa vai para o administrador. A
+chave é uma só para a plataforma, então cada empresa tem um teto de chamadas
+ao provedor por hora (`LLM_COMPANY_CALLS_PER_HOUR`, padrão 100); acima dele,
+aquela empresa é atendida pelas regras.
+
+**Integração sistêmica (empresas com ERP/CRM):** com uma URL de webhook
+configurada, cada contratação e cada evento de rastreio viram um POST assinado
+(`contrato.criado`, `rastreio.atualizado`) para o sistema da empresa. A URL
+precisa apontar para um endereço público (HTTPS em produção) — endereço interno
+é recusado ao salvar e de novo no envio, contra SSRF. Formato e assinatura em
+[`DOC/APISpecification.md`](DOC/APISpecification.md); como ligar a IA e o
+webhook em [`DOC/OperationsRunbook.md`](DOC/OperationsRunbook.md).
+
 ## Login e fluxo principal
 
 1. Loga com as credenciais acima.
@@ -187,36 +293,46 @@ transportadora, então o job pode rodar quantas vezes for.
 4. **Contratações**: lista os contratos, permite gerar/baixar o PDF, atualizar
    CT-e ou cancelar.
 5. **Rastreamento**: mostra eventos dos contratos em andamento.
-6. **Auditoria / Logs**: histórico de ações e logs do sistema.
+6. **Atendimento**: chat com o assistente; conversas (admin responde as que a
+   IA passou; usuário comum vê o próprio histórico); configuração da IA e do
+   webhook (só admin). O mesmo chat abre pelo botão **Assistente** no topo.
+7. **Auditoria / Logs**: histórico de ações e logs do sistema.
 
 ## Estrutura
 
 ```
 .
 ├── Dockerfile              # Frontend (bun + vite dev server)
-├── docker-compose.yml      # Orquestra mysql + frontend + backend
+├── docker-compose.yml      # Orquestra postgres + backend + worker + frontend
 ├── docker-start.sh         # Atalho para docker compose up --build -d
 ├── docker-stop.sh          # Atalho para docker compose down
-├── mysql-init/init.sql     # Cria interlinkedlog_test na 1ª subida do MySQL
-├── scripts/                # backup-mysql.sh, restore-mysql.sh
+├── postgres-init/          # 01-banco-de-testes.sql: cria interlinkedlog_test na 1ª subida
+├── scripts/                # backup-postgres.sh, restore-postgres.sh, integration-check.sh,
+│                           # carrier-api-check.sh
+├── examples/               # NF-e de exemplo e tabelas de frete (.json/.xlsx)
 ├── src/
-│   ├── routes/             # Páginas (TanStack Router file-based)
+│   ├── routes/             # Páginas (TanStack Router file-based), incl. atendimento.tsx
 │   ├── lib/api.ts          # Cliente HTTP do frontend
 │   └── components/         # Componentes (shadcn/ui + custom)
 ├── public/
 │   └── brazil-topo.json    # Mapa do Brasil usado no dashboard
 └── backend/
-    ├── Dockerfile          # Backend (php-cli + composer + pdo_mysql)
-    ├── docker-entrypoint.sh# Espera o MySQL e roda migrate + seed + serve
+    ├── Dockerfile          # Backend (php-fpm + nginx + pdo_pgsql; pdo_mysql só p/ importação)
+    ├── docker-entrypoint.sh# Espera o PostgreSQL e roda migrate + seed + php-fpm/nginx
     ├── app/
-    │   ├── Console/Commands/SeedCommand.php   # `php artisan app:seed`
+    │   ├── Console/Commands/   # app:seed, app:create-admin, tracking:sync, db:import-mysql
+    │   ├── Application/UseCases/ # Login, cotação, contratação, mensagem do chat
     │   ├── Domain/         # Entidades + repositórios + services (DDD)
-    │   ├── Infrastructure/Services/QuotationEngine.php  # Motor de cotação
+    │   ├── Infrastructure/
+    │   │   ├── Services/QuotationEngine.php  # Motor de cotação
+    │   │   ├── Persistence/  # TextMatch, CarrierRegistryConsolidator, MySqlImporter
+    │   │   ├── Support/      # Assistente (IA no formato da OpenAI e regras) + SupportToolbox
+    │   │   └── Integrations/ # Webhook da empresa (OutboundUrlGuard: SSRF)
+    │   ├── Jobs/           # Cotação nas APIs, rastreio, resposta da IA, webhook
     │   └── Http/Controllers/Api/              # Controllers REST
     ├── database/
-    │   ├── migrations/     # Schema MySQL
-    │   ├── seeders/        # Dados iniciais (admin + transportadoras + tabelas)
-    │   └── scripts/        # migrate-sqlite-to-mysql.php (migração legada)
+    │   ├── migrations/     # Schema PostgreSQL
+    │   └── seeders/        # Catálogo de integráveis + dados de demonstração
     └── routes/api.php      # Definição de rotas REST
 ```
 
@@ -224,16 +340,33 @@ transportadora, então o job pode rodar quantas vezes for.
 
 Não precisa criar nenhum `.env` para rodar via Docker — toda a configuração
 vem de variáveis de ambiente injetadas pelo `docker-compose.yml` (o backend
-**não** gera `.env` na imagem). Defaults de dev para credenciais do MySQL,
+**não** gera `.env` na imagem). Defaults de dev para as credenciais do
+PostgreSQL (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`),
 `APP_ENV=production` e `APP_DEBUG=false` podem ser sobrescritos criando um
-`.env` na raiz (ver `.env.example`).
+`.env` na raiz (ver `.env.example`). Instalações antigas que tinham `MYSQL_*`
+no `.env` precisam trocar para as variáveis novas.
 
-Cache, sessão e fila seguem em `file`/`sync` — não trocar para `database`
-sem antes adicionar as migrations correspondentes.
+No compose, cache, sessão e fila usam o driver `database` (no PostgreSQL). A
+fila é consumida pelo serviço `worker`.
+
+A IA do chat é opcional e também vem do `.env` da raiz (o compose repassa as
+variáveis ao backend e ao worker — é o worker que chama a IA). A chave fica só
+no servidor e nunca aparece em resposta da API:
+
+| Variável | Para quê |
+|---|---|
+| `LLM_API_KEY` | Liga a IA. Sem ela, responde o assistente por regras. Chave gratuita em https://openrouter.ai/keys ou https://aistudio.google.com/apikey |
+| `LLM_PROVIDER` | `openrouter` (padrão), `gemini` (Google AI Studio) ou `custom` |
+| `LLM_MODEL` | Vazio = padrão do provedor (`openrouter/free` ou `gemini-flash-latest`) |
+| `LLM_BASE_URL` | Só para `custom`: qualquer API no formato da OpenAI |
+| `LLM_COMPANY_CALLS_PER_HOUR` | Chamadas ao provedor por empresa por hora (padrão `100`). Acima disso, aquela empresa é atendida pelas regras |
 
 Para rodar **fora do Docker**, use os templates `.env.example` e
 `backend/.env.example` como ponto de partida (o backend exige PHP com
-`pdo_mysql`).
+`pdo_pgsql`, e o usuário do banco precisa poder criar a extensão `unaccent` —
+ou ela já deve existir, em qualquer schema: a migration detecta onde está, como
+o `extensions` do Supabase). Em banco gerenciado, `DB_SSLMODE=require` (lido pelo
+`config/database.php`, padrão `prefer`; o compose não repassa essa variável).
 
 ### Chave da aplicação em produção
 
@@ -254,15 +387,73 @@ Em desenvolvimento (`APP_ENV=local`), o default público é aceito.
 
 ## Persistência e backup
 
-O MySQL persiste no volume `mysql-data`. Não há backup automático — agende
-`./scripts/backup-mysql.sh` (dump com retenção) e restaure periodicamente em
-um banco separado conferindo as contagens por tabela. Backup não verificado
-não é backup.
+O PostgreSQL persiste no volume `postgres-data` (montado em
+`/var/lib/postgresql`). A porta `5432` só é publicada em `127.0.0.1` — o banco
+não fica exposto na rede.
+
+Não há backup automático — agende `./scripts/backup-postgres.sh [dias]`
+(`pg_dump -Fc`, gera `backups/interlinkedlog-AAAAMMDD-HHMMSS.dump` e apaga os
+mais antigos que a retenção, padrão 7 dias). O dump é gravado num `.partial`,
+validado com `pg_restore --list` e só então renomeado: dump que falhou no meio
+não deixa arquivo. Restaure periodicamente em um banco separado (recriado do
+zero pelo script) conferindo as contagens por tabela:
+
+```bash
+./scripts/restore-postgres.sh backups/interlinkedlog-xxx.dump interlinkedlog_restore
+```
+
+Sem o segundo argumento, o `restore-postgres.sh` restaura **no banco da
+aplicação**: valida o arquivo, restaura num banco temporário com `pg_restore
+--single-transaction --exit-on-error` e só então para `backend` e `worker`,
+troca o banco pelo restaurado e sobe os dois de volta — o boot aplica as
+migrations que faltarem, então voltar para um dump anterior a uma migration
+funciona. Se a restauração falhar, o banco em uso não é tocado. Backup
+não verificado não é backup — o passo a passo está no
+[`OperationsRunbook`](DOC/OperationsRunbook.md).
 
 O seed é **idempotente** (o seeder ignora banco populado, e o entrypoint só
 semeia com o banco vazio). Para recarregar os dados de demonstração
 intencionalmente, use `migrate:fresh --seed` — `db:seed --force` num banco
 populado não faz nada.
+
+## Migrando de uma instalação em MySQL
+
+Até 2026-12-01 o banco era MySQL 8. Os dados de uma instalação antiga passam
+para o PostgreSQL com `php artisan db:import-mysql`, que lê o MySQL pela conexão
+`mysql_legacy` (`LEGACY_DB_HOST`, `LEGACY_DB_PORT`, `LEGACY_DB_DATABASE`,
+`LEGACY_DB_USERNAME`, `LEGACY_DB_PASSWORD`).
+
+1. Faça um backup do MySQL antigo e anote o `APP_KEY` dele. O MySQL precisa
+   estar com todas as migrations da época aplicadas (até
+   `2026_09_28_120000_add_tracking_mode_to_contracts`) — origem mais antiga é
+   recusada, porque as migrations de dados anteriores não são reaplicadas no
+   PostgreSQL. Se faltar, rode `php artisan migrate` na instalação antiga.
+2. Suba a stack nova **vazia** (sem `DEMO_MODE` nem `ADMIN_*`) com o **mesmo
+   `APP_KEY`** — as credenciais de transportadora são copiadas criptografadas e
+   só abrem com a chave que as gravou.
+3. Confira o que será copiado (o MySQL precisa ser alcançável de dentro do
+   container `backend`):
+
+   ```bash
+   docker compose exec -e LEGACY_DB_HOST=<host-do-mysql> -e LEGACY_DB_PASSWORD=<senha> \
+     backend php artisan db:import-mysql --dry-run
+   ```
+
+4. Rode de novo sem o `--dry-run`.
+
+O comando copia as 16 tabelas de negócio em ordem de chave estrangeira, numa
+transação só; converte boolean (`tinyint` → `bool`); confere a contagem de cada
+tabela antes do commit (qualquer divergência desfaz tudo); e unifica as
+transportadoras duplicadas no [cadastro único](#cadastro-único-de-transportadoras).
+CNPJ inválido no MySQL vai para `legacy_cnpj` e o comando lista quais foram.
+Banco de destino com empresas cadastradas é recusado sem `--force`, que apaga o
+que houver nas 16 tabelas e nas do atendimento (`support_*`) antes de copiar.
+Numa instalação recém-criada (sem nenhuma empresa) não precisa: o catálogo das
+cinco transportadoras integráveis, criado no boot, é substituído pelo do MySQL,
+e o que faltar o entrypoint recria no próximo boot do backend.
+
+Cache, sessões e fila **não** são copiados: todos os usuários precisam entrar
+de novo. Detalhes no [`OperationsRunbook`](DOC/OperationsRunbook.md).
 
 ## Checagem de integração (rede/proxy)
 
@@ -293,6 +484,22 @@ docker compose up -d
 docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_test
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
+
+A suíte tem **297 testes** (unitário, feature, arquitetura), todos rodando em
+PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
+`postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
+`postgres-data` é inicializado. Se ele faltar, crie à mão:
+
+```bash
+docker compose exec postgres sh -c 'createdb -U "$POSTGRES_USER" interlinkedlog_test'
+```
+
+Nenhum teste usa a internet: o `ApiTestCase` liga `Http::preventStrayRequests()`
+(chamada HTTP não simulada com `Http::fake()` falha o teste). O provedor de IA
+também é simulado assim, nos formatos do OpenRouter e do Gemini
+(`OpenAiAssistantTest`); o resto do chat é testado sem chave, com o assistente
+por regras (`SupportChatTest`). Os limites de entrada (números acima do que as
+colunas guardam, filtros que não são texto) ficam no `InputLimitsTest`.
 
 O serviço `test` (profile `test`, não sobe com `up -d`) usa a imagem com
 dependências de desenvolvimento e **monta o código do working tree como
@@ -339,19 +546,33 @@ Consequências assumidas:
 O CEP é resolvido primeiro pelo mapa local (22 prefixos, sem rede) e, fora
 dele, pelo ViaCEP com timeout de 5s e cache de 30 dias no banco. CEP não
 encontrado → **422** com o CEP na mensagem (nunca um "São Paulo" silencioso);
-serviço de CEP indisponível → **503** explícito. Status escolhidos: 422 é
+serviço de CEP indisponível (inclusive timeout ou falha de rede) → **503**
+explícito, nunca 500. Status escolhidos: 422 é
 entrada inválida do usuário; 503 é indisponibilidade de infraestrutura.
 
 ## Decisões e gotchas
 
 - **Tenancy por Global Scope.** `FreightTable`, `Contract`, `Quotation`,
-  `User`, `AuditLog` e `SystemLog` são filtrados por `company_id` lido do
-  request HTTP. Em workers de fila o escopo fica inerte — manter
-  `QUEUE_CONNECTION=sync` ou carregar `company_id` no payload do job.
-- **Colação `utf8mb4_unicode_ci` é accent-insensitive** — o `LIKE` da camada
-  SQL casa "Marilia" com "Marília", mas o `QuotationEngine` valida a rota em
-  PHP (`mb_strtolower`), que não remove acentos: o resultado final da cotação
-  não casa acentos em nenhum banco.
+  `User`, `AuditLog`, `SystemLog`, `CarrierCredential`, `SupportConversation` e
+  `SupportMessage` são filtrados por `company_id` lido do `TenantContext`, que o
+  `TokenAuthMiddleware` preenche em HTTP. No worker não há request: cada job
+  carrega o `company_id` no payload e roda com `TenantContext::runAs()`. Por
+  isso a fila é assíncrona (`QUEUE_CONNECTION=database` no compose) — job novo
+  que toque dados de tenant segue o mesmo padrão.
+- **Comparação sem acento é explícita (`unaccent`)** — no MySQL a collation
+  `utf8mb4_unicode_ci` ignorava acento e caixa por conta própria; o PostgreSQL
+  compara byte a byte. A migration `postgres_text_matching` cria a extensão
+  `unaccent`, a função imutável `immutable_unaccent(text)` (a `unaccent()`
+  original é `STABLE` e não pode entrar em índice), o índice
+  `freight_table_routes_destination_key_index` em
+  `(destination_uf, lower(immutable_unaccent(destination_city)))` e o único
+  `users_email_lower_unique` em `lower(email)`. Nos repositórios, comparar
+  texto é com `TextMatch::equals`/`contains`, não com `LIKE` — senão a busca
+  passa a diferenciar acento sem ninguém perceber. Login por e-mail não
+  diferencia caixa.
+  A camada SQL casa "Marilia" com "Marília", mas o `QuotationEngine` valida a
+  rota em PHP (`mb_strtolower`), que não remove acentos: o resultado final da
+  cotação continua sem casar acentos — a troca de banco não mudou isso.
   **Pergunta ao mantenedor (decisão de negócio pendente):** normalizar
   acentos na comparação do engine. A resolução de CEP por ViaCEP (Fase D)
   **ampliou a superfície deste problema**: antes, CEP fora do mapa virava
@@ -394,14 +615,45 @@ entrada inválida do usuário; 503 é indisponibilidade de infraestrutura.
 - **`Company::$status` (pendência ao mantenedor).** A coluna `status` não existe na tabela
   `companies`; `GET /api/v1/companies/{id}` sempre devolveu `status: null`. Decisão de negócio:
   adicionar a coluna com o status real, ou remover o campo da resposta. Não implementado.
+- **UUID é tipo nativo no PostgreSQL.** Comparar uma coluna `uuid` com texto
+  malformado é erro (SQLSTATE `22P02`), e o erro aborta a transação corrente.
+  Por isso: parâmetros de rota (`id`, `carrierId`, `contractId`, `eventId` e os
+  do `apiResource`) só casam com uuid (`Route::patterns` no
+  `AppServiceProvider`) — o resto é 404 no roteador; ids no corpo são
+  validados com a regra `uuid` (422); e o `bootstrap/app.php` converte o
+  `22P02` que escapar em 404. Parâmetro de rota novo precisa entrar no
+  `Route::patterns`.
 - **Pendências ao mantenedor (6):** `frete_minimo`/`cubagem` como taxas fixas (piso/fator de
-  cubagem), normalização de acentos no motor (ver colação acima), token em `localStorage`,
-  fila assíncrona (`company_id` no payload do job), `trustProxies` por IP fixo, `Company::$status`.
+  cubagem), normalização de acentos no motor (ver comparação sem acento acima), token em `localStorage`,
+  `trustProxies` por IP fixo, `Company::$status`, e tabela de frete vencida ainda usada na cotação
+  quando é a única ativa da transportadora para a rota (com mais de uma, vale a vigente hoje e,
+  entre elas, a de início mais recente). A fila assíncrona, que estava nesta lista, foi resolvida
+  pelo `TenantContext` (ver tenancy acima).
 - **Dependências novas no backend (`composer.json`):** o serviço `test` usa o `vendor` da imagem
   (volume anônimo) — toda mudança em `composer.json` exige `docker compose build test` antes de
   `docker compose run --rm test`. No CI, a análise estática instala deps do commit, não de imagem
   cacheada. O `composer.lock` é versionado: atualizar dependências é `composer update` deliberado,
   com o lock no diff (o Dockerfile instala a partir do lock).
+- **Rate limit da API é por sessão, não por IP.** A prioridade de middleware do
+  Laravel roda o `ThrottleRequests` antes do `auth.token`, então o
+  `throttle:api` ainda não conhece o usuário — na prática limitava por IP, e
+  todo mundo atrás do mesmo endereço (escritório, proxy) dividia 60 requisições
+  por minuto; o chat, que consulta a resposta a cada poucos segundos, esgotava isso. Agora o
+  limitador `api` é 60/min por token de sessão mais 600/min por IP. O limite do
+  chat (12 mensagens por minuto por usuário) fica no controller, onde o usuário
+  já é conhecido.
+- **Chat com IA: falha do provedor não deixa o usuário sem resposta.** Antes de
+  qualquer ferramenta, responde o assistente por regras; depois de uma
+  ferramenta (cotação criada, frete contratado), a conversa vai para o
+  administrador conferir. A transcrição com o modelo é guardada inteira e
+  reenviada sem alteração (Gemini e OpenRouter carregam campos próprios na
+  mensagem do assistente), mas a cada chamada vão só as últimas 40 entradas,
+  em no máximo ~24 mil caracteres.
+- **Permissões de usuário.** Só admin cria, exclui e muda papel ou status de
+  usuário; usuário comum edita só o próprio nome, e admin não muda o
+  próprio papel nem status. Até a revisão de 2026-12-01 qualquer usuário comum
+  podia se promover a Admin. Usuário inativado ou excluído perde a sessão na
+  hora.
 - **`APP_DEBUG=false` e `APP_ENV=production` por padrão** no compose;
   sobrescreva com `APP_DEBUG=true`/`APP_ENV=local` no `.env` da raiz para
   desenvolvimento.

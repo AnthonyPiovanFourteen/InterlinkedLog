@@ -16,7 +16,7 @@ return [
     |
     */
 
-    'default' => env('DB_CONNECTION', 'mysql'),
+    'default' => env('DB_CONNECTION', 'pgsql'),
 
     /*
     |--------------------------------------------------------------------------
@@ -33,8 +33,8 @@ return [
 
         'sqlite' => [
             // Mantida apenas como utilitário do smoke test `test-all.sh`
-            // (build PHP local sem pdo_mysql). A aplicação e a suíte PHPUnit
-            // rodam em MySQL — default abaixo.
+            // (build PHP local sem driver de servidor). A aplicação e a suíte
+            // PHPUnit rodam em PostgreSQL — default acima.
             'driver' => 'sqlite',
             'url' => env('DB_URL'),
             'database' => env('DB_DATABASE', database_path('database.sqlite')),
@@ -63,6 +63,22 @@ return [
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
+        ],
+
+        // Origem do `php artisan db:import-mysql`: lê uma instalação antiga
+        // (MySQL) e copia os dados para o PostgreSQL. Não é usada em runtime.
+        'mysql_legacy' => [
+            'driver' => 'mysql',
+            'host' => env('LEGACY_DB_HOST', '127.0.0.1'),
+            'port' => env('LEGACY_DB_PORT', '3306'),
+            'database' => env('LEGACY_DB_DATABASE', 'interlinkedlog'),
+            'username' => env('LEGACY_DB_USERNAME', 'interlinked'),
+            'password' => env('LEGACY_DB_PASSWORD', ''),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => true,
+            'engine' => null,
         ],
 
         'mariadb' => [
@@ -97,7 +113,8 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => 'public',
-            'sslmode' => 'prefer',
+            // `require` em banco gerenciado (RDS, Cloud SQL, Supabase...).
+            'sslmode' => env('DB_SSLMODE', 'prefer'),
         ],
 
         'sqlsrv' => [

@@ -48,8 +48,8 @@ class ContractController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'quotation_id' => 'required|string',
-            'carrier_id' => 'required|string',
+            'quotation_id' => 'required|uuid',
+            'carrier_id' => 'required|uuid',
         ]);
 
         if ($validator->fails()) {

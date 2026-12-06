@@ -69,7 +69,7 @@ class DatabaseIntegrityTest extends TestCase
         ];
 
         foreach ($expected as $table => $indexes) {
-            $present = collect(DB::select("SHOW INDEX FROM `{$table}`"))->pluck('Key_name')->all();
+            $present = collect(Schema::getIndexes($table))->pluck('name')->all();
             foreach ($indexes as $index) {
                 $this->assertContains($index, $present, "Índice {$index} ausente em {$table}");
             }

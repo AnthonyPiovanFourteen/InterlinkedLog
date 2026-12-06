@@ -35,4 +35,20 @@ return [
         ],
     ],
 
+    // Chat com IA dentro da plataforma, por qualquer API no formato da OpenAI.
+    // openrouter (padrão, modelo openrouter/free) ou gemini (Google AI
+    // Studio, gemini-flash-latest); custom exige LLM_BASE_URL e LLM_MODEL.
+    // Sem LLM_API_KEY, o chat responde por regras — a demonstração funciona
+    // sem conta.
+    'llm' => [
+        'provider' => env('LLM_PROVIDER', 'openrouter'),
+        'api_key' => env('LLM_API_KEY'),
+        'model' => env('LLM_MODEL'),
+        'base_url' => env('LLM_BASE_URL'),
+        'timeout' => (float) env('LLM_TIMEOUT', 60),
+        // Chamadas ao provedor por empresa por hora (a chave é da plataforma
+        // toda). Acima disso, aquela empresa é atendida pelas regras.
+        'company_calls_per_hour' => (int) env('LLM_COMPANY_CALLS_PER_HOUR', 100),
+    ],
+
 ];

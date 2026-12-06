@@ -88,10 +88,8 @@ function UsuariosPage() {
                     id="urole"
                     className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
                   >
-                    <option value="Operacional">Operacional</option>
+                    <option value="Usuário">Usuário</option>
                     <option value="Admin">Admin</option>
-                    <option value="Financeiro">Financeiro</option>
-                    <option value="Consulta">Consulta</option>
                   </select>
                 </div>
               </div>

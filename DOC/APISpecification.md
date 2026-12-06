@@ -2,11 +2,38 @@
 
 ## Autenticação de endpoints
 
-Todos os endpoints (exceto `POST /login` e `POST /register`) exigem o header
+Todos os endpoints (exceto `POST /login`) exigem o header
 `Authorization: Bearer {token}`. O token é um UUID de 64 caracteres hexadecimais gerado
 no login e armazenado em `localStorage` pelo frontend.
 
 Base URL: `/api/v1`
+
+### Limites de requisição
+
+| Limite | Valor | Por |
+|---|---|---|
+| `POST /login` (`throttle:login`) | 5/min | IP |
+| Grupo autenticado (`throttle:api`) | 60/min **e** 600/min | token de sessão / IP |
+| `POST /support/chat` | 12 mensagens/min | usuário (no controller) |
+| `POST /support/settings/ai-test` | 5/min | empresa (no controller) |
+
+Estourou → `429`. O `throttle:api` roda antes do `auth.token` (prioridade de
+middleware do Laravel), então ainda não conhece o usuário: a chave é o token de
+sessão, com um teto mais largo por IP. Só por IP, todo mundo atrás do mesmo
+endereço (escritório, proxy) dividiria as 60 requisições. Os limites que
+dependem do usuário ou da empresa ficam no controller.
+
+### Identificadores (UUID)
+
+As chaves são `uuid` nativo no PostgreSQL:
+
+- **Parâmetro de rota** malformado (`/contracts/abc`) → **404** já no roteador,
+  sem chegar ao banco (`Route::patterns` no `AppServiceProvider`).
+- **Id no corpo** (`carrier_id`, `quotation_id`, `entity_id`...) malformado →
+  **422** (regra `uuid`).
+- Uuid malformado que escape por outro caminho (filtro em query string, por
+  exemplo) → **404** `"Registro não encontrado"` (SQLSTATE `22P02` tratado no
+  `bootstrap/app.php`).
 
 ---
 
@@ -15,7 +42,6 @@ Base URL: `/api/v1`
 | Método | Path | Auth | Descrição |
 |--------|------|------|-----------|
 | POST | `/login` | Público | Autentica e retorna token + dados do usuário |
-| POST | `/register` | Público | Cria novo usuário e empresa |
 | POST | `/logout` | Requer token | Invalida o token atual |
 | GET | `/me` | Requer token | Retorna dados do usuário autenticado |
 
@@ -44,16 +70,12 @@ Base URL: `/api/v1`
 }
 ```
 
-**POST `/register`** (JSON):
-```json
-{
-  "name": "string",
-  "email": "string",
-  "password": "string",
-  "company_name": "string",
-  "company_cnpj": "string"
-}
-```
+O e-mail do login **não diferencia caixa** (`Admin@Empresa.com` entra na conta
+`admin@empresa.com`); o banco garante unicidade em `lower(email)`.
+
+> `POST /register` não existe mais — foi removido porque criava empresa e Admin
+> sem aprovação (ver Changelog, "Segurança"). O primeiro acesso é criado por
+> `php artisan app:create-admin`.
 
 ---
 
@@ -61,13 +83,28 @@ Base URL: `/api/v1`
 
 Prefixo: `/users` — `apiResource` completo (index, show, store, update, destroy)
 
-| Método | Path | Descrição |
-|--------|------|-----------|
-| GET | `/users` | Lista usuários da empresa (tenant-scoped) |
-| GET | `/users/{id}` | Detalha usuário |
-| POST | `/users` | Cria usuário |
-| PUT | `/users/{id}` | Atualiza usuário |
-| DELETE | `/users/{id}` | Remove usuário |
+| Método | Path | Quem | Descrição |
+|--------|------|------|-----------|
+| GET | `/users` | Qualquer usuário | Lista usuários da empresa (tenant-scoped) |
+| GET | `/users/{id}` | Qualquer usuário | Detalha usuário |
+| POST | `/users` | Admin | Cria usuário |
+| PUT/PATCH | `/users/{id}` | Admin; usuário comum só o próprio | Atualiza usuário |
+| DELETE | `/users/{id}` | Admin | Remove usuário |
+
+**Permissões** (aplicadas no `UserController`):
+
+| Situação | Resposta |
+|---|---|
+| Usuário comum cria, exclui ou edita outro usuário | `403` |
+| Usuário comum envia `role` ou `status`, mesmo para si | `403` — edita só o próprio `name` |
+| Admin muda o **próprio** `role` ou `status` | `422` "Não é possível alterar o próprio papel ou status" |
+| Admin exclui o próprio usuário | `422` |
+
+Antes da revisão de 2026-12-01 o `PUT` não conferia o papel: qualquer usuário
+comum podia se promover a Admin.
+
+Usuário que passa a `Inativo` (ou é excluído) perde a sessão na hora: o token é
+revogado e qualquer requisição com ele devolve `401`.
 
 ---
 
@@ -85,41 +122,143 @@ Prefixo: `/carriers` — `apiResource` completo
 
 | Método | Path | Descrição |
 |--------|------|-----------|
-| GET | `/carriers` | Lista o catálogo de transportadoras |
+| GET | `/carriers` | Lista o cadastro único de transportadoras, em ordem alfabética sem acento nem caixa |
+| GET | `/carriers/lookup?cnpj=...` | Antes de cadastrar: já está no cadastro? Se não, dados da Receita |
 | GET | `/carriers/{id}` | Detalha transportadora |
-| POST | `/carriers` | Cadastra transportadora |
-| PUT | `/carriers/{id}` | Atualiza transportadora |
-| DELETE | `/carriers/{id}` | Remove transportadora |
+| POST | `/carriers` | Cadastra transportadora (CNPJ obrigatório e válido) |
+| PUT/PATCH | `/carriers/{id}` | Atualiza ou completa transportadora |
+| DELETE | `/carriers/{id}` | Remove transportadora — só se não estiver em uso |
+| GET | `/carriers/{carrierId}/performance` | % entregas no prazo da transportadora |
 
-> Transportadora é **catálogo global**, compartilhado entre tenants — a
+> Transportadora é **cadastro único global**, compartilhado entre tenants — a
 > "Transportadora XYZ" é a mesma empresa para todos. Escrita restrita a `Admin`.
 > Quem é privado por tenant é a **tabela de frete** e a **credencial de API**,
 > porque cada empresa negocia o próprio preço.
+>
+> **Identidade é a raiz do CNPJ** (8 primeiros caracteres): matriz e filiais são
+> a mesma transportadora. Cadastro sem CNPJ (o catálogo de integráveis) é
+> identificado pelo nome normalizado — sem acento, caixa, pontuação e sufixo
+> societário. Homônimos com raízes diferentes são empresas diferentes.
 
 Cada item traz o estado de integração:
 
 ```json
 {
-  "id": "uuid", "name": "Rodonaves", "cnpj": "...",
+  "id": "uuid", "name": "Rodonaves", "legal_name": "Rodonaves Transportes ...",
+  "cnpj": "...", "origin_city": "Ribeirão Preto", "origin_state": "SP",
+  "status": "Ativa", "contact_name": "...", "contact_phone": "...", "contact_email": "...",
   "gateway": "rodonaves",   // adaptador que a atende, ou null
   "integrated": false       // se este tenant já configurou credencial
 }
 ```
-| GET | `/carriers/{carrierId}/performance` | % entregas no prazo da transportadora |
 
-**POST/PUT `/carriers`** (JSON):
+**POST `/carriers`** (JSON):
 ```json
 {
   "name": "string",
-  "cnpj": "string (18 chars)",
+  "legal_name": "string | null (razão social)",
+  "cnpj": "string — validado com dígito verificador",
   "origin_city": "string",
-  "origin_uf": "string (2 chars)",
+  "origin_state": "string (2 chars)",
   "contact_name": "string | null",
   "contact_phone": "string | null",
-  "contact_email": "string | null",
-  "status": "Ativo | Inativo"
+  "contact_email": "string | null"
 }
 ```
+
+O CNPJ é aceito com ou sem máscara, no formato numérico ou no **alfanumérico**
+da Receita (IN RFB 2.229/2024, emitido desde julho de 2026), e é gravado sempre
+com a máscara canônica (`XX.XXX.XXX/XXXX-DV`).
+
+| Situação | Resposta |
+|---|---|
+| CNPJ ausente ou com dígito verificador errado | `422` (`errors.cnpj`) |
+| Já existe cadastro com a mesma raiz de CNPJ | `409` + `data` com o cadastro existente |
+| Nome bate com um cadastro **sem** CNPJ | `409` + `data` com o cadastro existente |
+| Um cadastro do catálogo sem CNPJ está contido no nome ou na razão social informados ("Braspress" em "Braspress Transportes Urgentes Ltda") | `409` + `data` com esse cadastro — o caminho é completá-lo com `PUT` |
+| Outra requisição cadastrou o mesmo CNPJ ao mesmo tempo | `409` com o cadastro que venceu (o índice único decide; antes, `500`) |
+
+```json
+{
+  "message": "Transportadora já está no cadastro único como \"Braspress\"",
+  "data": { "id": "uuid", "name": "Braspress", "legal_name": "...", "cnpj": "...",
+            "origin_city": "...", "origin_state": "SP", "status": "Ativa" }
+}
+```
+
+**PUT/PATCH `/carriers/{id}`** aceita os mesmos campos (todos opcionais) mais
+`status` (`Ativa` | `Inativa`). O cadastro é compartilhado por todas as
+empresas, então a escrita tem regras próprias:
+
+| Situação | Resposta |
+|---|---|
+| `cnpj` com dígito verificador errado (ou apagar um CNPJ preenchido) | `422` (`errors.cnpj`) |
+| Renomear para o nome de um cadastro sem CNPJ, ou CNPJ cuja raiz já existe em outro cadastro | `409` + `data` com o cadastro existente |
+| CNPJ novo (completar ou corrigir) cuja empresa na Receita não tem esse nome — nem como nome fantasia nem como razão social | `422` com `errors.cnpj` e `data.receita` (os dados oficiais do CNPJ) |
+| **Outra empresa** usa a transportadora e a requisição altera campo já preenchido (renomear, inativar, corrigir o CNPJ, trocar contato...) | `409` com `data.fields` (os campos recusados) |
+| Completar o CNPJ ao mesmo tempo que outra empresa | `409` para a segunda: "acabou de ser preenchido por outra empresa" |
+
+- **Completar** (preencher campo vazio) é sempre permitido; **reativar**
+  (`status: "Ativa"`) também — uma empresa não fica presa depois que outra
+  inativou.
+- O **CNPJ preenchido pode ser corrigido** enquanto nenhuma outra empresa usa a
+  transportadora (tabela de frete, contrato, cotação ou credencial); se outra
+  usa, `409` com `data.fields: ["cnpj"]`.
+- A conferência na Receita é a da BrasilAPI. Com ela fora do ar, ou com o CNPJ
+  ainda não publicado na base, não há como conferir e a alteração passa —
+  limitação assumida.
+- Completar o CNPJ é condicional no banco (`UPDATE ... WHERE cnpj = ''`): de
+  duas empresas completando juntas, só uma grava.
+
+```json
+{
+  "message": "Transportadora usada por outras empresas: só é possível completar dados em branco. Para deixar de usá-la, inative as suas tabelas de frete e integrações.",
+  "data": { "fields": ["name", "status"] }
+}
+```
+
+**DELETE `/carriers/{id}`** — o cadastro é de todas as empresas. Transportadora
+em uso (por **qualquer** empresa) → `409`. As chaves estrangeiras de
+`freight_tables`, `quotation_results`, `contracts` e `carrier_credentials` para
+`carriers` são `RESTRICT`: mesmo que outra empresa passe a usar a transportadora
+entre a contagem e o `DELETE`, o banco recusa e a resposta é o mesmo `409`.
+
+```json
+{
+  "message": "Transportadora em uso (2 tabela(s) de frete, 1 contrato(s), 5 cotação(ões), 0 integração(ões)). Para deixar de usá-la, inative as suas tabelas de frete e integrações.",
+  "data": { "usage": { "freight_tables": 2, "quotation_results": 5, "contracts": 1, "credentials": 0 } }
+}
+```
+
+**GET `/carriers/lookup?cnpj=...`** — CNPJ inválido → `422`. Já cadastrado:
+
+```json
+{ "data": { "registered": { "id": "uuid", "name": "...", "cnpj": "...", "...": "..." }, "receita": null } }
+```
+
+Não cadastrado: dados públicos da Receita via BrasilAPI (cache de 30 dias,
+timeout de 5 s). `receita: null` sem `message` significa CNPJ inexistente na
+base. `incomplete` é o cadastro do catálogo **sem CNPJ** cujo nome está contido
+no nome fantasia ou na razão social da Receita — a tela sugere completá-lo em
+vez de criar outro (`null` quando não há):
+
+```json
+{
+  "data": {
+    "registered": null,
+    "receita": {
+      "cnpj": "XX.XXX.XXX/0001-XX", "legal_name": "...", "trade_name": "...",
+      "city": "...", "uf": "SP", "phone": "(11) 1234-5678", "email": "...",
+      "situation": "ATIVA"
+    },
+    "incomplete": { "id": "uuid", "name": "Braspress", "cnpj": "", "...": "..." }
+  }
+}
+```
+
+BrasilAPI indisponível (inclusive timeout ou falha de rede) → `200` com
+`registered`, `receita` e `incomplete` nulos e `message` explicando; o cadastro
+segue manual.
 
 ---
 
@@ -198,6 +337,14 @@ valid_from:   date (YYYY-MM-DD)
 valid_until:  date (YYYY-MM-DD)
 file:         .xlsx (2 abas: Rotas + Taxas)
 ```
+
+A UF das rotas é gravada em maiúsculas (`"sp"` vira `"SP"`), e a busca da rota
+normaliza a UF de quem pergunta — no PostgreSQL a comparação diferencia caixa.
+
+Com mais de uma tabela **ativa** da mesma transportadora cobrindo a rota, a
+cotação usa a vigente hoje e, entre as vigentes, a de início mais recente.
+**Pendência conhecida:** a vigência não é filtro — se a única tabela ativa que
+cobre a rota estiver vencida, ela ainda é usada.
 
 ---
 
@@ -285,6 +432,20 @@ file: XML da NF-e
 }
 ```
 
+CEP fora do mapa local é resolvido pelo ViaCEP: CEP não encontrado → `422` com
+o CEP na mensagem; ViaCEP indisponível (inclusive timeout ou falha de rede) →
+`503`, nunca `500`.
+
+Limites (os das colunas; acima deles o PostgreSQL recusaria o INSERT): `weight`
+até 999.999,99 kg, `volume` até 99.999,999 m³, `cargo_value` até
+R$ 99.999.999,99 e `boxes` até 100.000. Fora disso → `422` no campo. Os mesmos
+limites valem para a cotação feita pelo chat. Em `GET /quotations`, `search` e
+`status` precisam ser texto (`?search[]=x` → `422`).
+
+Tabela de frete: faixas de peso até 999.999,99 kg, valores e taxas até
+R$ 99.999.999,99, percentual até 100 e prazo da rota até 365 dias. Opção de
+cotação cujo total passaria de R$ 99.999.999,99 fica fora do resultado.
+
 **Resposta de cotação (GET `/quotations/{id}`):**
 ```json
 {
@@ -342,9 +503,11 @@ file: XML da NF-e
 ```json
 {
   "quotation_id": "uuid",
-  "quotation_result_id": "uuid"
+  "carrier_id": "uuid"
 }
 ```
+
+Os dois são validados como `uuid` (malformado → `422`).
 
 **PATCH `/contracts/{id}/cte`** (JSON):
 ```json
@@ -455,15 +618,221 @@ Coleta Agendada → Coletado → Em Rota → Chegou ao Destino → Saiu para Ent
 
 ---
 
+## Atendimento (chat com IA)
+
+Chat com IA dentro da plataforma: cada usuário conversa com o assistente sobre
+os dados da própria empresa (empresa e usuário vêm do token, não do que ele
+escreve); quando a IA passa a conversa, o administrador da empresa responde.
+Todos os endpoints exigem token e estão no grupo `throttle:api`.
+
+| Método | Path | Quem | Descrição |
+|--------|------|------|-----------|
+| GET | `/support/chat` | Qualquer usuário | Conversa aberta do usuário logado, com as mensagens, ou `null` |
+| POST | `/support/chat` | Qualquer usuário | Envia uma mensagem ao assistente (abre conversa se não houver) |
+| POST | `/support/chat/new` | Qualquer usuário | "Nova conversa": encerra a aberta |
+| GET | `/support/conversations` | Admin: todas da empresa; usuário: só as próprias | Lista (`?status=ia\|humano\|encerrada`) |
+| GET | `/support/conversations/{id}` | Admin; usuário só a própria | Conversa com as mensagens |
+| PATCH | `/support/conversations/{id}` | Admin | Assumir, devolver à IA ou encerrar |
+| POST | `/support/conversations/{id}/reply` | Admin | Resposta do administrador (responder é assumir) |
+| GET | `/support/settings` | Qualquer usuário (URL e segredo do webhook só para Admin) | Motor do chat e webhook |
+| PUT | `/support/settings` | Admin | URL do webhook e novo segredo |
+| POST | `/support/settings/webhook-test` | Admin | Envia o evento `ping` ao webhook da empresa |
+| POST | `/support/settings/ai-test` | Admin | Testa o provedor de IA |
+
+### Conversa
+
+```json
+{
+  "id": "uuid",
+  "status": "ia | humano | encerrada",
+  "user_id": "uuid | null",
+  "user_name": "string | null",
+  "awaiting_reply": true,
+  "last_message_at": "datetime",
+  "created_at": "datetime",
+  "messages": [
+    { "id": "uuid", "author": "usuario | assistente | atendente", "body": "string",
+      "created_at": "datetime" }
+  ]
+}
+```
+
+`ia`: o assistente responde; `humano`: a IA passou a conversa (ou o
+administrador assumiu) e só o administrador responde; `encerrada`: fim.
+`assistente` é a IA (ou as regras); `atendente` é o administrador.
+`awaiting_reply: true` indica que a IA ainda está respondendo (a resposta é
+gerada na fila) — a tela consulta de novo. `user_id`/`user_name` ficam `null`
+quando o usuário foi excluído: a conversa continua no histórico. A listagem
+traz `last_message` no lugar de `messages` (até 200 conversas, da mais recente
+para a mais antiga).
+
+- **GET `/support/chat`** → `{ "data": <conversa> | null }`. `null` quando o
+  usuário não tem conversa aberta, ou quando a aberta está com a IA e parada há
+  mais de 24h — a tela começa em branco e a próxima mensagem encerra a antiga e
+  abre outra. Conversa esperando o administrador não expira.
+- **POST `/support/chat`** — `{ "message": "string (até 2000)" }` → `201` com a
+  conversa e as mensagens. A mensagem entra na conversa aberta do usuário — uma
+  por usuário: uma trava impede que duas mensagens simultâneas (duas abas)
+  abram duas — ou numa nova. Com a conversa em `ia`, a resposta é gerada na fila
+  e `awaiting_reply` fica `true` até ela chegar; em `humano`, a mensagem só é
+  registrada, e quem responde é o administrador. Mais de **12 mensagens por
+  minuto** do mesmo usuário → `429` "Muitas mensagens seguidas. Aguarde N
+  segundos." (cada mensagem gasta chamadas ao provedor de IA, e os planos
+  gratuitos limitam por minuto). Mensagem vazia ou longa demais → `422`.
+- **POST `/support/chat/new`** → `{ "data": null }`. Encerra a conversa aberta,
+  se houver; a próxima mensagem abre outra.
+- **GET `/support/conversations`** — `status` fora da lista → `422`.
+- **GET `/support/conversations/{id}`** — conversa de outra empresa, ou de outro
+  usuário para quem não é admin → `404`, como se não existisse.
+- **PATCH `/support/conversations/{id}`** — `{ "status": "ia | humano | encerrada" }`,
+  só Admin (`403`). Em `humano` a IA não responde. Conversa `encerrada` não
+  volta → `422` "Conversa encerrada não pode ser reaberta" (reabrir daria duas
+  conversas abertas ao mesmo usuário); a condição está no próprio `UPDATE`, e
+  vale também se o usuário clicar em **Nova conversa** entre a leitura e a
+  gravação. Encerrar vale sempre. Grava só o status — não regrava
+  `awaiting_reply` a partir de uma leitura antiga. Devolve a conversa sem
+  `messages`.
+- **POST `/support/conversations/{id}/reply`** — `{ "message": "string (até 4000)" }`,
+  só Admin (`403`). Passa a conversa para `humano` (só a partir de `ia` ou
+  `humano`) e, se conseguiu, registra a mensagem como `atendente`. Conversa
+  encerrada, inclusive nesse meio tempo → `422` "Conversa encerrada", sem
+  gravar nada. Responde `201` com a conversa.
+
+**O que o assistente faz.** Ferramentas sobre os dados da empresa da conversa:
+`consultar_entrega` (pelo número da NF, da SC `SC-AAAAMMDD-NNNN` ou do CT-e),
+`listar_contratacoes`, `cotar_frete` (gera uma cotação válida por 7 dias, em
+nome do usuário), `contratar_frete` (só com `usuario_confirmou=true`, em duas
+etapas: a primeira chamada só registra a proposta e pede a confirmação; o
+frete é contratado na resposta do usuário à pergunta) e
+`transferir_para_atendente`. A cada uso o servidor reconfere que o usuário da
+conversa existe, é da empresa e está `Ativo` — inativar alguém corta o acesso
+na hora. As permissões são aplicadas no servidor, não no prompt.
+
+### Configuração
+
+**GET `/support/settings`**:
+```json
+{
+  "data": {
+    "assistant": {
+      "engine": "ia | regras",
+      "provider": "openrouter | gemini | custom | null",
+      "model": "openrouter/free | null"
+    },
+    "webhook": {
+      "url": "string | null (só para Admin)",
+      "configured": true,
+      "secret": "whsec_1234… (prefixo, só para Admin)",
+      "events": ["contrato.criado", "rastreio.atualizado"]
+    }
+  }
+}
+```
+
+`engine: "ia"` quando há `LLM_API_KEY` no servidor; `regras` sem ela (`provider`
+e `model` vêm `null`). A chave nunca aparece em resposta.
+
+**PUT `/support/settings`** (JSON, só `Admin`; campos opcionais):
+```json
+{
+  "webhook_url": "https://... | null",
+  "regenerate_webhook_secret": true
+}
+```
+
+- `webhook_url` precisa apontar para endereço público: **todos** os IPs do host
+  públicos (IPv4 embutido em IPv6 e CGNAT contam como internos), HTTPS em
+  produção (HTTP só fora dela) e sem usuário/senha na URL. Senão → `422` em
+  `errors.webhook_url`. `null` remove a URL e o segredo.
+- Ao salvar uma URL de webhook sem segredo, ou com `regenerate_webhook_secret`,
+  é gerado um segredo `whsec_...`, devolvido **inteiro só nesta resposta**
+  (`data.webhook.secret`). Depois aparece apenas o prefixo.
+
+**POST `/support/settings/webhook-test`** → `{ "data": { "status": 200, "ok": true } }`
+(`status` é o HTTP devolvido pelo sistema da empresa; `0` sem conexão, ou se o
+host passou a resolver para endereço interno). Sem URL configurada → `422`.
+
+**POST `/support/settings/ai-test`** — só Admin (`403`), até 5 por minuto por
+empresa (`429` "Aguarde N segundos para testar de novo."). Faz uma chamada
+curta ao provedor **com as mesmas 5 ferramentas do chat**: o teste só passa se
+o provedor e o modelo aceitam o que o chat envia de fato.
+
+```json
+{
+  "data": {
+    "engine": "ia", "provider": "openrouter", "model": "openrouter/free",
+    "ok": true, "message": "openrouter/free respondeu", "latency_ms": 1840
+  }
+}
+```
+
+Sem `LLM_API_KEY`: `ok: false` e a mensagem "Sem LLM_API_KEY no servidor: o
+chat responde pelo assistente por regras." Provedor recusou: `ok: false` com o
+erro dele (`"Provedor de IA respondeu 401: ..."`).
+
+---
+
+## Webhook para o sistema da empresa (saída)
+
+Integração sistêmica: com `webhook_url` configurada, o InterlinkedLog faz um
+`POST` JSON a cada evento, **depois do commit** da operação que o gerou.
+
+| Evento | Quando |
+|---|---|
+| `contrato.criado` | Contratação — pela tela, pela API ou pelo chat com IA |
+| `rastreio.atualizado` | Novo evento de rastreio — manual ou do sincronismo |
+| `ping` | Botão de teste (`POST /support/settings/webhook-test`) |
+
+Cabeçalhos:
+
+```
+Content-Type: application/json
+X-InterlinkedLog-Event:     contrato.criado
+X-InterlinkedLog-Delivery:  <uuid da entrega — use para deduplicar>
+X-InterlinkedLog-Signature: sha256=<hex do HMAC-SHA256 do corpo com o segredo whsec_...>
+```
+
+Corpo:
+
+```json
+{
+  "evento": "rastreio.atualizado",
+  "empresa_id": "uuid",
+  "enviado_em": "2026-12-01T13:00:00+00:00",
+  "dados": {
+    "contrato": {
+      "id": "uuid", "documento": "SC-20261201-0001", "nf": "000123",
+      "transportadora": "Braspress", "origem": "Marília", "destino": "Curitiba/PR",
+      "status": "Em Andamento", "prazo_dias": 3, "valor": 412.5, "cte": null
+    },
+    "evento": { "titulo": "Coletado", "data": "2026-12-01", "hora": "09:30",
+                "observacao": null, "origem": "manual" }
+  }
+}
+```
+
+Em `contrato.criado`, `dados` é o próprio objeto do contrato. Para validar,
+calcule o HMAC-SHA256 do corpo **bruto** com o segredo e compare com o
+cabeçalho. Resposta fora de 2xx → até 3 tentativas (nova tentativa em 10 s e
+60 s); a falha nunca desfaz a contratação nem o rastreio.
+
+O envio confere a URL de novo (o DNS pode ter mudado desde que foi salva):
+host que passou a resolver para endereço interno não recebe nada. A conexão vai
+ao IP conferido (fixado com `CURLOPT_RESOLVE`) e **redirecionamento não é
+seguido** — um `3xx` conta como recusa. Falha inesperada no envio é registrada
+no log e retentada como as demais.
+
+---
+
 ## Tabela Resumo Rápida
 
 | Prefixo | Controller | Endpoints | Auth |
 |---------|-----------|-----------|------|
-| `/login`, `/register` | AuthController | 2 | Público |
+| `/login` | AuthController | 1 | Público |
 | `/logout`, `/me` | AuthController | 2 | Requer token |
-| `/users` | UserController | 5 (CRUD) | Requer token |
+| `/users` | UserController | 5 (CRUD) | Requer token (escrita: Admin; usuário comum edita só o próprio nome) |
 | `/companies` | CompanyController | 1 (show) | Requer token |
-| `/carriers` | CarrierController | 5 + performance | Requer token |
+| `/carriers` | CarrierController | 5 + lookup + performance | Requer token |
 | `/freight-tables` | FreightTableController | 5 (CRUD) | Requer token |
 | `/quotations` | QuotationController | 5 | Requer token |
 | `/contracts` | ContractController | 6 | Requer token |
@@ -471,3 +840,5 @@ Coleta Agendada → Coletado → Em Rota → Chegou ao Destino → Saiu para Ent
 | `/reports` | ReportController | 2 | Requer token |
 | `/audit-logs` | AuditLogController | 2 | Requer token |
 | `/system-logs` | SystemLogController | 2 | Requer token |
+| `/support/chat`, `/support/conversations` | SupportController | 7 | Requer token (mudar status e responder: Admin) |
+| `/support/settings` | SupportSettingsController | 4 | Requer token (escrita e testes: Admin) |

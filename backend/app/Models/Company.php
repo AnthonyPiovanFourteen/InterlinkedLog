@@ -20,12 +20,17 @@ class Company extends Model
         'email',
         'city',
         'uf',
+        'webhook_url',
+        'webhook_secret',
     ];
+
+    protected $hidden = ['webhook_secret'];
 
     protected function casts(): array
     {
         return [
             'id' => 'string',
+            'webhook_secret' => 'encrypted',
         ];
     }
 

@@ -71,6 +71,13 @@ class QuotationEngine implements QuotationEngineService
 
             $finalValue = $freightValue + $totalFees;
 
+            // Tabela com valores absurdos (taxa de 100% sobre mercadoria de
+            // R$ 99 milhões...) geraria um valor que a coluna não guarda: o
+            // INSERT falharia e derrubaria a cotação inteira com erro 500.
+            if (round($finalValue, 2) > Quotation::MAX_MONEY) {
+                continue;
+            }
+
             $results[] = [
                 'carrier_id' => $carrier->id,
                 'carrier_name' => $carrier->name,
