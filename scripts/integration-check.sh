@@ -105,6 +105,21 @@ CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://$BIP:8000/api/v1/l
     -d '{"email":"admin@interlinked.io","password":"errada"}')
 if [ "$CODE" = "429" ]; then ok "forja bloqueada (429 mesmo com XFF variado)"; else fail "forja" "esperado 429, veio $CODE"; fi
 
+echo "--- Forja de X-Forwarded-For (via :3000) ---"
+# O frontend substitui XFF de cliente direto pelo IP real (TRUSTED_PROXY_IPS
+# vazio). Se ele repassasse o header forjado, cada IP abriria um balde novo e
+# o 429 não viria. Rode com TRUSTED_PROXY_IPS vazio (dev/CI); se o frontend
+# confiar no host como proxy, este teste não se aplica.
+for i in 1 2 3 4 5; do
+    curl -s -o /dev/null -X POST "$BASE/login" \
+        -H "X-Forwarded-For: 9.9.9.$i" -H "Content-Type: application/json" \
+        -d '{"email":"admin@interlinked.io","password":"errada"}'
+done
+CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE/login" \
+    -H "X-Forwarded-For: 9.9.9.250" -H "Content-Type: application/json" \
+    -d '{"email":"admin@interlinked.io","password":"errada"}')
+if [ "$CODE" = "429" ]; then ok "forja via :3000 bloqueada (429)"; else fail "forja via :3000" "esperado 429, veio $CODE"; fi
+
 echo ""
 echo "RESULTADO: $PASS passou / $FAIL falhou"
 [ "$FAIL" -gt 0 ] && exit 1

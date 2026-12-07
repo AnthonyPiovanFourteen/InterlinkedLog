@@ -24,6 +24,36 @@ O worker precisa da extensão `pcntl` do PHP (já instalada no
 um job travado seguraria o worker além do limite declarado (180 s no
 `AnswerChatMessageJob`).
 
+### Proxy TLS (VPS)
+
+O compose publica o frontend em `:3000` (HTTP). Em VPS, coloque Caddy ou
+nginx na frente e libere só 22/80/443:
+
+- `FRONTEND_BIND=127.0.0.1` — a porta 3000 não fica pública;
+- `TRUSTED_PROXY_IPS=172.28.0.1` — IP do proxy visto pelo container (gateway
+  da rede do compose); o frontend só repassa `X-Forwarded-For/Proto` de um IP
+  listado. Confirme o IP no seu arranjo;
+- `APP_URL=https://seu-dominio` — origem do CORS e `HTTP-Referer` do OpenRouter;
+- se o proxy **anexar** o próprio IP ao `X-Forwarded-For`, acrescente-o em
+  `TRUSTED_PROXIES` no backend (default: só `172.28.0.10`, o frontend).
+
+Exemplo de nginx no host (substitui o XFF; não anexa):
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+}
+```
+
+Se houver CDN/LB antes do nginx, configure `real_ip`/`set_real_ip_from` para
+`$remote_addr` continuar sendo o cliente. Com Caddy,
+`reverse_proxy 127.0.0.1:3000` já envia os dois headers. O
+`server.mjs` substitui `X-Forwarded-*` de cliente direto pelo IP real; sem
+TLS, o token Bearer do `localStorage` trafega em claro.
+
 ## Subir do zero
 
 ```bash
@@ -227,7 +257,7 @@ O `interlinkedlog_test` é criado automaticamente na primeira inicialização do
 ```bash
 # PRIMÁRIO — container (sem composer install em runtime; imagem com dev deps)
 docker compose up -d
-docker compose run --rm test            # roda os 297 testes contra interlinkedlog_test
+docker compose run --rm test            # roda os 299 testes contra interlinkedlog_test
 
 # Local — exige PHP com pdo_pgsql no host e o PostgreSQL do compose de pé
 # (porta 127.0.0.1:5432). Na dúvida, use o container acima.

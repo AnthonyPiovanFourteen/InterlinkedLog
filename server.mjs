@@ -10,6 +10,20 @@ const PORT = Number(process.env.PORT || 3000);
 const API_TARGET = process.env.VITE_API_URL || "http://backend:8000";
 const CLIENT_DIR = new URL("./dist/client/", import.meta.url).pathname;
 
+// IPs exatos do proxy TLS que podem enviar X-Forwarded-For/Proto. Vazio =
+// cliente direto: o cabeçalho é substituído pelo IP real da conexão, para
+// ninguém forjar o IP e escapar do rate limiting do backend.
+const TRUSTED_PROXY_IPS = new Set(
+  (process.env.TRUSTED_PROXY_IPS || "")
+    .split(",")
+    .map((ip) => ip.trim().replace(/^::ffff:/, ""))
+    .filter(Boolean),
+);
+
+function remoteAddress(req) {
+  return (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+}
+
 const MIME = {
   ".js": "text/javascript",
   ".mjs": "text/javascript",
@@ -63,12 +77,23 @@ const server = createServer(async (req, res) => {
   if (url.pathname.startsWith("/api/")) {
     try {
       const headers = normalizeHeaders(req.headers);
-      const xff = headers["x-forwarded-for"];
-      headers["x-forwarded-for"] = xff
-        ? `${xff}, ${req.socket.remoteAddress}`
-        : req.socket.remoteAddress;
-      headers["x-forwarded-proto"] = "http";
-      headers["x-forwarded-host"] = req.headers.host;
+      const remote = remoteAddress(req);
+      const host = req.headers.host || "localhost";
+
+      if (TRUSTED_PROXY_IPS.has(remote)) {
+        // Proxy TLS confiável: preserva o X-Forwarded-* que ele definiu.
+        // Sem XFF, usa o endereço do proxy para o backend não ficar sem IP.
+        headers["x-forwarded-for"] = headers["x-forwarded-for"] || remote;
+        const proto = (headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+        headers["x-forwarded-proto"] = proto === "https" ? "https" : "http";
+        headers["x-forwarded-host"] = headers["x-forwarded-host"] || host;
+      } else {
+        // Cliente direto: descarta X-Forwarded-* forjado. O backend confia
+        // apenas neste container, então o IP real é o da conexão.
+        headers["x-forwarded-for"] = remote;
+        headers["x-forwarded-proto"] = req.socket.encrypted ? "https" : "http";
+        headers["x-forwarded-host"] = host;
+      }
 
       const upstream = await fetch(API_TARGET + url.pathname + url.search, {
         method: req.method,

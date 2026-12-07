@@ -31,8 +31,14 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-production}
       APP_DEBUG: ${APP_DEBUG:-false}
-      # Endereço público (identifica o app no painel do OpenRouter).
+      # Endereço público (origem do CORS e identifica o app no OpenRouter).
       APP_URL: ${APP_URL:-http://localhost:3000}
+      # IPs/CIDRs de proxies confiáveis para X-Forwarded-*. O frontend tem IP
+      # fixo (172.28.0.10); acrescente o proxy TLS externo apenas se ele
+      # também aparecer no X-Forwarded-For.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.28.0.10}
+      # CORS: por padrão só o APP_URL; lista extra separada por vírgula.
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       # Maior que o timeout do AnswerChatMessageJob (180s): com retry_after
       # menor, outro worker pegaria o job ainda em andamento e o usuário
       # receberia a resposta duas vezes.
@@ -138,9 +144,14 @@ services:
   frontend:
     build: .
     ports:
-      - "3000:3000"
+      # 0.0.0.0 por padrão (acesso direto em dev). Em VPS com proxy TLS,
+      # defina FRONTEND_BIND=127.0.0.1 para a porta não ficar exposta.
+      - "${FRONTEND_BIND:-0.0.0.0}:3000:3000"
     environment:
       VITE_API_URL: http://backend:8000
+      # IP(s) exatos do proxy TLS que podem enviar X-Forwarded-For/Proto.
+      # Vazio = cliente direto; o server.mjs substitui os headers.
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
     networks:
       default:
         ipv4_address: 172.28.0.10

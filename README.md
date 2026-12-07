@@ -56,17 +56,25 @@ instalado na máquina.
 ```bash
 git clone <repo>
 cd InterlinkedLog
+cp .env.example .env
+# demonstração local (admin@interlinked.io / admin123):
+printf 'APP_ENV=local\nDEMO_MODE=true\n' >> .env
 docker compose up --build -d
 ```
 
 Na primeira vez leva alguns minutos (baixa imagens, instala dependências,
-inicializa o PostgreSQL, roda migrations e seed). Nas próximas é mais rápido.
+inicializa o PostgreSQL, roda migrations e, com `DEMO_MODE=true`, o seed de
+demonstração). Nas próximas é mais rápido.
 
 Quando os containers estiverem prontos:
 
 - **Frontend:** http://localhost:3000
 - **API (via frontend):** http://localhost:3000/api/v1 — o backend não expõe porta pública
-- **Login:** `admin@interlinked.io` / `admin123`
+- **Login (demo):** `admin@interlinked.io` / `admin123`
+
+Para começar vazio, use apenas `APP_ENV=local` e defina `ADMIN_*` no `.env`
+(o entrypoint cria a primeira empresa/admin). Para VPS, siga
+[Deploy em VPS](#deploy-em-vps): o quick start acima é de desenvolvimento.
 
 ## Comandos úteis
 
@@ -338,13 +346,14 @@ webhook em [`DOC/OperationsRunbook.md`](DOC/OperationsRunbook.md).
 
 ## Configuração
 
-Não precisa criar nenhum `.env` para rodar via Docker — toda a configuração
-vem de variáveis de ambiente injetadas pelo `docker-compose.yml` (o backend
-**não** gera `.env` na imagem). Defaults de dev para as credenciais do
-PostgreSQL (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`),
-`APP_ENV=production` e `APP_DEBUG=false` podem ser sobrescritos criando um
-`.env` na raiz (ver `.env.example`). Instalações antigas que tinham `MYSQL_*`
-no `.env` precisam trocar para as variáveis novas.
+O `.env` da raiz é o caminho normal em desenvolvimento (`APP_ENV=local`) e
+**obrigatório em produção** (`APP_KEY` própria). Toda a configuração vem de variáveis de ambiente
+injetadas pelo `docker-compose.yml` (o backend **não** gera `.env` na imagem).
+Os defaults do compose são seguros para produção (`APP_ENV=production`,
+`APP_DEBUG=false`); para desenvolvimento, defina `APP_ENV=local` (e
+`DEMO_MODE=true` se quiser dados fictícios). Instalações antigas que tinham
+`MYSQL_*` no `.env` precisam trocar para as variáveis novas. O
+`.env.example` lista todas as variáveis, incluindo as do proxy TLS.
 
 No compose, cache, sessão e fila usam o driver `database` (no PostgreSQL). A
 fila é consumida pelo serviço `worker`.
@@ -384,6 +393,65 @@ php -r "echo 'base64:' . base64_encode(random_bytes(32)) . PHP_EOL;"
 
 Sem isso, a stack em produção não sobe (mensagem clara no log do container).
 Em desenvolvimento (`APP_ENV=local`), o default público é aceito.
+
+A chave também cifra as credenciais de transportadora e o segredo do webhook:
+**não troque** depois de popular o banco, ou esses dados ficam ilegíveis.
+Guarde-a junto do backup.
+
+## Deploy em VPS
+
+Roteiro mínimo para uma VPS Linux com Docker Engine + Compose:
+
+1. Aponte o DNS do domínio para a VPS e libere no firewall apenas 22 (SSH),
+   80 e 443. As portas 3000 e 5432 não precisam ficar públicas.
+2. Crie o `.env` na raiz (gitignored) a partir do exemplo:
+   ```bash
+   cp .env.example .env
+   ```
+   Edite pelo menos (confirme também que `APP_ENV` **não** ficou em `local`):
+   ```dotenv
+   APP_KEY=base64:<chave gerada>
+   APP_URL=https://seu-dominio
+   DEMO_MODE=false
+   POSTGRES_PASSWORD=<senha forte>
+   ADMIN_COMPANY=<sua empresa>
+   ADMIN_EMAIL=<seu e-mail>
+   ADMIN_PASSWORD=<senha forte>
+   FRONTEND_BIND=127.0.0.1
+   TRUSTED_PROXY_IPS=172.28.0.1
+   ```
+   Gere a chave com `php -r "echo 'base64:'.base64_encode(random_bytes(32)).PHP_EOL;"`
+   ou `echo "base64:$(openssl rand -base64 32)"`. O `ADMIN_*` só é usado
+   quando o banco está vazio (primeiro boot); se for migrar dados do MySQL,
+   deixe o banco vazio (sem `DEMO_MODE`/`ADMIN_*`) e siga a seção de migração
+   antes de liberar o uso.
+3. Suba a stack:
+   ```bash
+   docker compose up -d --build --wait
+   docker compose ps
+   ```
+4. Coloque um proxy TLS (Caddy ou nginx) na frente de `127.0.0.1:3000`.
+   O proxy precisa enviar `X-Forwarded-Proto: https` e
+   `X-Forwarded-For: <IP do cliente>`. O frontend só aceita esses headers de
+   um IP listado em `TRUSTED_PROXY_IPS`; de um cliente direto, ele os
+   substitui pelo IP real da conexão. Se o proxy **anexar** o próprio IP ao
+   `X-Forwarded-For` (em vez de substituir), acrescente-o também em
+   `TRUSTED_PROXIES` (backend). Exemplos em
+   [`DOC/OperationsRunbook.md`](DOC/OperationsRunbook.md#proxy-tls-vps).
+5. Confira `https://seu-dominio` e os logs (`docker compose logs -f backend
+   worker`). O backend expõe `/up` só na rede interna; o healthcheck do
+   compose já o usa.
+6. Agende o backup e copie os dumps para fora da VPS (ver abaixo).
+
+O `FRONTEND_BIND=127.0.0.1` impede que a porta 3000 seja acessada sem passar
+pelo proxy TLS. Se o proxy for outro container na mesma rede, use o IP dele
+em `TRUSTED_PROXY_IPS` e não publique a porta do frontend. Sem proxy TLS, o
+token Bearer (guardado no `localStorage`) trafega em claro — não faça isso em
+produção.
+
+> **CORS:** por padrão a API só aceita a origem do `APP_URL`; o frontend fala
+> com ela pelo mesmo domínio (proxy `/api`). Se houver outro frontend, liste a
+> origem em `CORS_ALLOWED_ORIGINS`.
 
 ## Persistência e backup
 
@@ -485,7 +553,7 @@ docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_t
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
 
-A suíte tem **297 testes** (unitário, feature, arquitetura), todos rodando em
+A suíte tem **299 testes** (unitário, feature, arquitetura), todos rodando em
 PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
 `postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
 `postgres-data` é inicializado. Se ele faltar, crie à mão:
@@ -584,18 +652,24 @@ entrada inválida do usuário; 503 é indisponibilidade de infraestrutura.
   melhor (não gera contrato errado), mas a normalização deixou de ser
   ergonomia e virou correção de um caminho que a D.1 tornou mais provável.
 - **Composer security advisories desabilitadas no build do backend.** O
-  Laravel 11.31 que o projeto depende tem advisories em aberto que bloqueiam
-  o `composer install` por padrão. Para um projeto acadêmico tudo bem; em
-  produção real, subir as deps para uma versão patcheada.
+  `composer audit` acusa advisories em aberto (12 pacotes, incluindo
+  `symfony/yaml` e `guzzlehttp/guzzle`) que bloqueariam o `composer install`
+  por padrão; o Dockerfile desabilita o bloqueio. Além disso, o Laravel 11
+  saiu da janela de correções de segurança em março/2026. Para um projeto
+  acadêmico o risco foi aceito; para uma VPS com dados reais, planeje subir
+  o framework e as dependências para versões patcheadas antes de expor.
 - **Seed roda no boot apenas quando o banco está vazio.** O entrypoint
   verifica se `companies` tem registros antes de semear; em banco populado o
   seed é ignorado (não há duplicação de empresas no restart). A falha de
   constraint UNIQUE no re-seed continua tolerada com `|| true`.
-- **Frontend usa Vite dev mode (não build).** Compilação on-demand: a
-  primeira navegação para cada rota leva 1-3s. Pré-aqueça as rotas antes de
-  uma demo ao vivo, clicando em cada item do menu uma vez.
-- **CORS aberto (`*`) no backend.** OK para dev; trancar antes de qualquer
-  exposição pública.
+- **Frontend roda build SSR em produção.** O `Dockerfile` raiz faz
+  `bun run build`; o `server.mjs` serve `dist/client` e o SSR e encaminha
+  `/api/*` para `backend:8000`. Em desenvolvimento, `bun run dev` usa o proxy
+  do Vite.
+- **CORS restrito ao `APP_URL`.** `config/cors.php` só libera a origem
+  pública (ou `CORS_ALLOWED_ORIGINS`); o `ForceJsonResponse` não injeta mais
+  `Access-Control-Allow-Origin: *`. O frontend usa o proxy same-origin, então
+  não precisa de CORS cruzado.
 - **Token de sessão em `localStorage` (decisão adiada).** Qualquer XSS
   exfiltra a sessão. Migrar para cookie `httpOnly` + `SameSite` exige
   mudança coordenada de backend e frontend (emissão do cookie no login,
@@ -603,15 +677,13 @@ entrada inválida do usuário; 503 é indisponibilidade de infraestrutura.
   `localStorage` no cliente), com risco de implementar pela metade (dupla
   fonte de verdade ou `SameSite` incorreto). Adiado até existir demanda
   explícita; o risco assumido é o vazamento de sessão via XSS.
-- **`TrustProxies` não configurado (decisão documentada).** O arranjo de
-  produção é nginx → php-fpm via FastCGI, que **não injeta**
-  `X-Forwarded-For`: o `REMOTE_ADDR` recebido pelo PHP já é o IP do cliente,
-  então `$request->ip()` e o rate limiting por IP (Fase B) funcionam sem
-  confiar em headers. Configurar `trustProxies` aqui abriria a porta para
-  `X-Forwarded-For` forjado (o cliente escaparia do throttle). Se um
-  proxy/LB externo entrar no caminho, configurar a faixa dele no
-  `trustProxies` passa a ser obrigatório — antes disso, verificar
-  `real_ip`/`proxy_protocol` no nginx.
+- **`TrustProxies` restrito ao frontend.** O backend confia apenas no IP fixo
+  do frontend (`172.28.0.10`); o `TRUSTED_PROXIES` permite acrescentar um
+  proxy TLS externo quando ele também aparece no `X-Forwarded-For`. O
+  `server.mjs` só repassa `X-Forwarded-For/Proto/Host` de um proxy listado em
+  `TRUSTED_PROXY_IPS`; para um cliente direto, ele substitui esses headers
+  pelo IP real da conexão, então a forja não escapa do throttle. Nunca use
+  `*` no `trustProxies`.
 - **`Company::$status` (pendência ao mantenedor).** A coluna `status` não existe na tabela
   `companies`; `GET /api/v1/companies/{id}` sempre devolveu `status: null`. Decisão de negócio:
   adicionar a coluna com o status real, ou remover o campo da resposta. Não implementado.
@@ -625,7 +697,7 @@ entrada inválida do usuário; 503 é indisponibilidade de infraestrutura.
   `Route::patterns`.
 - **Pendências ao mantenedor (6):** `frete_minimo`/`cubagem` como taxas fixas (piso/fator de
   cubagem), normalização de acentos no motor (ver comparação sem acento acima), token em `localStorage`,
-  `trustProxies` por IP fixo, `Company::$status`, e tabela de frete vencida ainda usada na cotação
+  `trustProxies` fixo no IP do frontend (implementado; revisar ao trocar o proxy), `Company::$status`, e tabela de frete vencida ainda usada na cotação
   quando é a única ativa da transportadora para a rota (com mais de uma, vale a vigente hoje e,
   entre elas, a de início mais recente). A fila assíncrona, que estava nesta lista, foi resolvida
   pelo `TenantContext` (ver tenancy acima).
@@ -634,7 +706,7 @@ entrada inválida do usuário; 503 é indisponibilidade de infraestrutura.
   `docker compose run --rm test`. No CI, a análise estática instala deps do commit, não de imagem
   cacheada. O `composer.lock` é versionado: atualizar dependências é `composer update` deliberado,
   com o lock no diff (o Dockerfile instala a partir do lock).
-- **Rate limit da API é por sessão, não por IP.** A prioridade de middleware do
+- **Rate limit da API combina sessão e IP.** A prioridade de middleware do
   Laravel roda o `ThrottleRequests` antes do `auth.token`, então o
   `throttle:api` ainda não conhece o usuário — na prática limitava por IP, e
   todo mundo atrás do mesmo endereço (escritório, proxy) dividia 60 requisições
@@ -682,5 +754,7 @@ entrada inválida do usuário; 503 é indisponibilidade de infraestrutura.
 **Segurança e operação**
 
 - Token em `localStorage` (adiado, ver decisões)
-- CORS aberto; `Company::status` sem coluna correspondente
+- Atualizar o Laravel 11 (fora do suporte de segurança desde março/2026) e as
+  dependências com advisories
+- `Company::status` sem coluna correspondente
 - Versionamento de tabela de frete, caso a cotação passe a ser vinculante

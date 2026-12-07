@@ -42,7 +42,7 @@ flowchart TB
         Volume[("postgres-data<br/><i>Volume Docker<br/>/var/lib/postgresql</i>")]
     end
 
-    User -->|"HTTP :3000"| Frontend
+    User -->|"HTTPS via proxy TLS → :3000"| Frontend
     Frontend -->|"proxy /api/* → :8000"| Backend
     Backend -->|"PDO pgsql (rede compose)"| Postgres
     Worker -->|"PDO pgsql (fila no banco)"| Postgres
@@ -65,7 +65,7 @@ flowchart TB
 | `postgres` | `postgres:18-alpine` | `127.0.0.1:5432` | 5432 | Banco de dados (volume `postgres-data`) — porta só na interface local |
 | `backend` | `./backend` (PHP 8.4 Alpine) | — | 8000 | nginx + php-fpm |
 | `worker` | `./backend` | — | — | Fila: cotação nas APIs, sincronismo de rastreio, resposta da IA no chat e webhooks da empresa |
-| `frontend` | `.` (Bun Alpine) | 3000 | 3000 | SSR de produção + proxy de `/api/*` |
+| `frontend` | `.` (Bun Alpine) | `${FRONTEND_BIND:-0.0.0.0}:3000` | 3000 | SSR de produção + proxy de `/api/*`; em VPS use `FRONTEND_BIND=127.0.0.1` atrás do proxy TLS |
 | `test` | `./backend` (target `dev`) | — | — | Só sob `--profile test`; não sobe com `up -d` |
 
 > **O backend não expõe porta.** Ele é alcançado apenas pelo proxy do frontend —
@@ -288,7 +288,11 @@ atualizado.
 | `APP_KEY` | Sim (default no compose) | Chave de criptografia Laravel (32 bytes base64). Também cifra credenciais de transportadora e o segredo do webhook |
 | `APP_ENV` | Não (default: `production`) | Sobrescreva com `local` para dev |
 | `APP_DEBUG` | Não (default: `false`) | Exibir stack traces em erros |
-| `APP_URL` | Não (default: `http://localhost:3000`) | Endereço público. Com o OpenRouter, vai no cabeçalho `HTTP-Referer` (identifica o app no painel dele). O compose repassa ao backend e ao worker |
+| `APP_URL` | Não (default: `http://localhost:3000`) | Endereço público (origem do CORS). Com o OpenRouter, vai no cabeçalho `HTTP-Referer` (identifica o app no painel dele). O compose repassa ao backend e ao worker |
+| `FRONTEND_BIND` | Não (default: `0.0.0.0`) | Interface em que a porta 3000 é publicada. Use `127.0.0.1` com proxy TLS no host |
+| `TRUSTED_PROXY_IPS` | Não (default: vazio) | IP(s) exatos do proxy TLS que podem enviar `X-Forwarded-For/Proto` ao frontend. Vazio = cliente direto; o `server.mjs` substitui os headers pelo IP real |
+| `TRUSTED_PROXIES` | Não (default: `172.28.0.10`) | IPs/CIDRs confiáveis pelo backend. Inclua o proxy externo somente se ele aparecer no `X-Forwarded-For` |
+| `CORS_ALLOWED_ORIGINS` | Não (default: `APP_URL`) | Origens extras de CORS, separadas por vírgula |
 | `DB_CONNECTION` | Não (compose: `pgsql`) | Driver de banco da aplicação |
 | `DB_HOST` / `DB_PORT` | Não | `postgres` / `5432` na rede do compose |
 | `DB_DATABASE` / `DB_USERNAME` / `DB_PASSWORD` | Não | Vêm de `POSTGRES_*` no `.env` raiz (defaults de dev) |
@@ -340,7 +344,7 @@ Conexão `mysql_legacy`, usada só pelo comando — passe com
 
 | Variável | Descrição |
 |----------|-----------|
-| `VITE_API_URL` | URL base da API (opcional; padrão via Vite proxy) |
+| `VITE_API_URL` | URL interna do backend no proxy do `server.mjs` (compose: `http://backend:8000`) |
 
 ---
 
@@ -357,7 +361,11 @@ server: {
 }
 ```
 
-Em produção Docker, o frontend deve ser configurado para apontar para o host do backend.
+Em produção Docker, o `server.mjs` (imagem do frontend) faz o proxy de `/api/*`
+para `http://backend:8000` (variável `VITE_API_URL` do compose) e serve o
+build SSR; não há Vite dev server em produção. Em VPS, coloque um proxy TLS
+na frente de `127.0.0.1:3000` e configure `FRONTEND_BIND`/`TRUSTED_PROXY_IPS`
+(ver README e `OperationsRunbook.md`).
 
 ---
 

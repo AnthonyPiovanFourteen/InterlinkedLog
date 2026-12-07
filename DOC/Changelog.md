@@ -10,6 +10,31 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Preparação para deploy em VPS
+
+*2026-12-07*
+
+- **Build:** os pins de `apk` do backend foram removidos — o repositório Alpine
+  mantém só a versão mais recente, e o `nginx=1.30.8-r0` sumiu, derrubando os
+  jobs `build` e `integration` do CI. A base continua fixada por digest; o
+  `hadolint` tem a supressão documentada `DL3018`.
+- **Proxy TLS:** o `server.mjs` deixou de fixar `X-Forwarded-Proto: http`.
+  Agora preserva `X-Forwarded-For/Proto/Host` apenas de um IP listado em
+  `TRUSTED_PROXY_IPS`; de cliente direto, substitui pelos dados da conexão. O
+  backend aceita proxies extras via `TRUSTED_PROXIES` (default: `172.28.0.10`,
+  o frontend).
+- **CORS:** `config/cors.php` restringe as origens ao `APP_URL` (ou
+  `CORS_ALLOWED_ORIGINS`); o `ForceJsonResponse` não injeta mais
+  `Access-Control-Allow-Origin: *`.
+- **Primeira execução:** o quick start agora cria o `.env` e liga
+  `DEMO_MODE=true` para o login de demonstração; o README ganhou o roteiro de
+  VPS (APP_KEY, TLS, firewall, backup). `FRONTEND_BIND` permite publicar a
+  porta 3000 só em `127.0.0.1`.
+- **Testes:** `CorsTest` (2) e a checagem de forja de XFF via `:3000` no
+  `integration-check.sh`; suíte em **299** testes.
+
+---
+
 ## PostgreSQL, cadastro único de transportadoras e atendimento com IA
 
 *2026-12-01*

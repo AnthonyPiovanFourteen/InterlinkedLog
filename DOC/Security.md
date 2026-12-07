@@ -128,8 +128,9 @@ public function findByCompany(string $companyId): array {
 Requisição HTTP
     ↓
 ForceJsonMiddleware
-    → Força Content-Type: application/json
-    → Adiciona headers CORS (Access-Control-Allow-Origin, Methods, Headers)
+    → Força Content-Type: application/json (JSON_UNESCAPED_UNICODE)
+HandleCors (global)
+    → CORS restrito ao APP_URL / CORS_ALLOWED_ORIGINS
     ↓
 ThrottleRequests (throttle:api)
     → Roda ANTES do TokenAuth (prioridade de middleware do Laravel)
@@ -352,7 +353,8 @@ sai do servidor.
 | Token aleatório (random_bytes) | ✅ | `TokenAuthService.php` |
 | Tenant isolation por company_id | ✅ | `TenantMiddleware.php` + todos os repos |
 | UUID como chave primária (não sequencial) | ✅ | Todas as migrations |
-| CORS configurado | ✅ | `ForceJsonMiddleware.php` |
+| CORS restrito à origem pública | ✅ | `config/cors.php` + `HandleCors` — `CorsTest` |
+| Proxy confiável restrito (anti-forja de IP) | ✅ | `bootstrap/app.php` (`TRUSTED_PROXIES`) + `server.mjs` (`TRUSTED_PROXY_IPS`) — `integration-check.sh` |
 | Headers JSON forçados | ✅ | `ForceJsonMiddleware.php` |
 | Verificação de role por controller | ✅ | Controllers Admin-only |
 | Usuário comum não muda papel nem status (nem o próprio) | ✅ | `UserController` (403/422) — `UserPermissionsTest` |

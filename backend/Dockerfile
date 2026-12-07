@@ -1,6 +1,6 @@
-# Base fixada por digest (Alpine 3.24.1): a tag é móvel — sem o digest,
-# o pin de pacote abaixo quebraria quando o repositório Alpine substituir
-# a versão. Atualizar o digest é ato deliberado.
+# Base fixada por digest (Alpine 3.24.1): a tag é móvel. Atualizar o digest
+# é ato deliberado; os pacotes apk acompanham o repositório (sem pin, ver
+# abaixo).
 FROM php:8.4-fpm-alpine@sha256:49734670eccf414af884c2a0c2e558401e228615f8028f1c9fca30a0d4fb1bc2 AS base
 
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
@@ -10,7 +10,12 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # so para o comando que importa os dados de uma instalacao antiga em MySQL
 # (php artisan db:import-mysql). pcntl: sem ele o worker nao aplica o timeout
 # dos jobs (AnswerChatMessageJob declara 180s).
-RUN apk add --no-cache nginx=1.30.8-r0 sqlite-dev=3.53.4-r0 curl=8.21.0-r0 libpng-dev=1.6.59-r0 libpq-dev=18.7-r0 \
+# Versões sem pin: o repositório Alpine mantém apenas a versão mais recente
+# de cada pacote por branch — um pin quebra o build quando sai um security
+# update (foi o que aconteceu com o nginx 1.30.8-r0). A base já está fixada
+# por digest, então o Alpine é determinístico; os pacotes acompanham o repo.
+# hadolint ignore=DL3018
+RUN apk add --no-cache nginx sqlite-dev curl libpng-dev libpq-dev \
     && docker-php-ext-install pdo pdo_sqlite pdo_mysql pdo_pgsql gd pcntl
 
 WORKDIR /app

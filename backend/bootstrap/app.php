@@ -31,11 +31,18 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant' => TenantMiddleware::class,
         ]);
         $middleware->prepend(ForceJsonResponse::class);
-        // Único proxy confiado: o container do frontend (IP fixo na rede
-        // docker, ver docker-compose.yml). O nginx->php-fpm via FastCGI não
-        // injeta X-Forwarded-For; confiar em qualquer outra origem permitiria
-        // forjar o IP e escapar do rate limiting.
-        $middleware->trustProxies(at: ['172.28.0.10']);
+        // Por padrão, o único proxy confiado é o container do frontend (IP
+        // fixo na rede docker, ver docker-compose.yml). O nginx->php-fpm via
+        // FastCGI não injeta X-Forwarded-For; confiar em outra origem sem
+        // necessidade permitiria forjar o IP e escapar do rate limiting.
+        // TRUSTED_PROXIES permite acrescentar o proxy TLS externo quando ele
+        // também aparece no X-Forwarded-For (lista separada por vírgula).
+        $trustedProxies = array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('TRUSTED_PROXIES', '172.28.0.10'))
+        )));
+
+        $middleware->trustProxies(at: $trustedProxies);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         $exceptions->render(function (AuthenticationException $e, $request) {

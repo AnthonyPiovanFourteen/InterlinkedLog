@@ -28,9 +28,9 @@ composer install
 cp .env.example .env
 php artisan key:generate
 
-# 5. Aplique as migrations e popule os dados iniciais
+# 5. Aplique as migrations e popule os dados de demonstração
 php artisan migrate
-php artisan app:seed
+DEMO_MODE=true php artisan app:seed
 # → Email: admin@interlinked.io  Senha: admin123
 
 # 6. Instale dependências do frontend
