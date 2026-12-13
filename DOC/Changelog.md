@@ -10,6 +10,23 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Preferências de notificação (Fase 4.4)
+
+*2026-12-13*
+
+- **Matriz por empresa e tipo** (`RASTREIO`, `ENTREGA`, `ATRASO`, `POD`) para
+  sino e e-mail, configurada em Atendimento → Configuração (Admin).
+- Sem linha salva, todos os canais ficam ligados; o sino e o e-mail são
+  independentes e o e-mail continua dependendo do endereço configurado.
+- `CompanyNotifier` respeita a matriz: desligar o sino evita a linha em
+  `app_notifications`; desligar o e-mail evita o job, sem afetar o outro canal.
+- `GET/PUT /notifications/settings` agora devolve/aceita `preferences`, com
+  validação das chaves e dos dois canais; escrita só de Admin.
+- 7 novos testes de defaults, matriz, validação, permissão e combinações de
+  canais; suíte em **350** testes.
+
+---
+
 ## Alertas por e-mail (Fase 4.3)
 
 *2026-12-13*

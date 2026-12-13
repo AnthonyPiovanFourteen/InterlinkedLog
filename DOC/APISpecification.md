@@ -726,9 +726,28 @@ upload de POD e pelo comando `tracking:alerts` (atraso, no máximo uma por
 contrato a cada 24h).
 
 **PUT `/notifications/settings`** recebe
-`{ "notification_email": "alertas@empresa.com" }`; `null` ou vazio desliga o
-canal. O e-mail sai pelo `worker` (`SendNotificationEmailJob`) com o SMTP do
-servidor; o sino in-app continua funcionando em qualquer caso.
+`{ "notification_email": "alertas@empresa.com", "preferences": { ... } }`;
+`null` ou vazio no e-mail desliga o canal. O e-mail sai pelo `worker`
+(`SendNotificationEmailJob`) com o SMTP do servidor; o sino in-app continua
+conforme a matriz.
+
+A matriz `preferences` tem uma entrada por tipo (`RASTREIO`, `ENTREGA`,
+`ATRASO`, `POD`), cada uma com `in_app` e `email` (booleanos):
+
+```json
+{
+  "notification_email": "alertas@empresa.com",
+  "preferences": {
+    "RASTREIO": { "in_app": true, "email": true },
+    "ENTREGA": { "in_app": true, "email": true },
+    "ATRASO": { "in_app": true, "email": false },
+    "POD": { "in_app": true, "email": true }
+  }
+}
+```
+
+Sem linha salva, todos os canais ficam ligados. A escrita é só de Admin; a
+leitura é da empresa. Chaves fora dos quatro tipos ou canal faltando → `422`.
 
 ---
 

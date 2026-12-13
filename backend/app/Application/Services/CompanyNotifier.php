@@ -3,16 +3,24 @@
 namespace App\Application\Services;
 
 use App\Domain\Entities\AppNotification;
+use App\Domain\Entities\NotificationPreferences;
 use App\Domain\Repositories\AppNotificationRepository;
 use App\Domain\Repositories\CompanyRepository;
+use App\Domain\Repositories\NotificationPreferencesRepository;
 use App\Jobs\SendNotificationEmailJob;
 use Illuminate\Support\Str;
 
+/**
+ * Grava a notificação no sino (se o canal estiver ligado) e enfileira o e-mail
+ * (se a empresa tiver endereço e o tipo permitir). Os dois canais são
+ * independentes.
+ */
 class CompanyNotifier
 {
     public function __construct(
         private AppNotificationRepository $notifications,
         private CompanyRepository $companies,
+        private NotificationPreferencesRepository $preferences,
     ) {}
 
     public function notify(
@@ -21,23 +29,27 @@ class CompanyNotifier
         string $title,
         ?string $body = null,
         ?string $contractId = null,
-    ): AppNotification {
-        $notification = new AppNotification(
-            id: Str::orderedUuid()->toString(),
-            companyId: $companyId,
-            contractId: $contractId,
-            type: $type,
-            title: $title,
-            body: $body,
-            readAt: null,
-        );
+    ): ?AppNotification {
+        $preferences = $this->preferences->findByCompany($companyId)
+            ?? NotificationPreferences::defaults($companyId);
 
-        $this->notifications->save($notification);
+        $notification = null;
+        if ($preferences->inAppEnabled($type)) {
+            $notification = new AppNotification(
+                id: Str::orderedUuid()->toString(),
+                companyId: $companyId,
+                contractId: $contractId,
+                type: $type,
+                title: $title,
+                body: $body,
+                readAt: null,
+            );
 
-        // Canal externo opcional: se a empresa tem e-mail de alertas, o job
-        // envia depois (fila) sem atrasar a requisição que gerou o evento.
+            $this->notifications->save($notification);
+        }
+
         $company = $this->companies->findById($companyId);
-        if ($company?->notificationEmail) {
+        if ($company?->notificationEmail && $preferences->emailEnabled($type)) {
             SendNotificationEmailJob::dispatch($companyId, $type, $title, $body, $contractId);
         }
 

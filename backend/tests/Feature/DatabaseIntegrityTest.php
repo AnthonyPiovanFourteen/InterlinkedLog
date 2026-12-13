@@ -81,6 +81,7 @@ class DatabaseIntegrityTest extends TestCase
         foreach ([
             'users', 'freight_tables', 'contracts', 'quotations', 'audit_logs', 'system_logs',
             'carrier_invoices', 'fiscal_documents', 'app_notifications', 'tracking_webhook_tokens',
+            'notification_preferences',
         ] as $table) {
             $this->assertTrue(Schema::hasColumn($table, 'company_id'), "{$table} deveria ter company_id");
         }

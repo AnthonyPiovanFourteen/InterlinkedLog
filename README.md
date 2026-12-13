@@ -32,7 +32,7 @@ por webhook e podem devolver ocorrências de rastreio pelo webhook de entrada.
 | Financeiro | Faturas de frete (contas a pagar): vínculo com contratos, aprovação, pagamento total/parcial e anexos |
 | Documentos fiscais | Recebimento de NF-e/CT-e em XML, armazenamento, consulta e vínculo ao contrato — sem emissão |
 | Rastreio e alertas | POD/comprovante de entrega, notificações in-app e alerta de atraso |
-| Alertas por e-mail | Notificações de entrega, ocorrência, atraso e POD para um e-mail da empresa (opcional, via SMTP) |
+| Alertas por e-mail | Notificações de entrega, ocorrência, atraso e POD para um e-mail da empresa, com canais por tipo (opcional, via SMTP) |
 | Webhook de entrada | Recebimento de eventos de rastreio da transportadora/ERP, com token por empresa e idempotência |
 | Agendamento | `php artisan schedule:work` no serviço `scheduler` (sync de rastreio e alertas) |
 | Empacotamento | Docker Compose (postgres + backend + worker + scheduler + frontend) |
@@ -234,10 +234,12 @@ e ação de marcar todas. O comando `php artisan tracking:alerts`, agendado a ca
 a data prevista é `created_at + deadline`.
 
 **Alertas por e-mail:** opcional. Em **Atendimento → Configuração**, o admin
-informa um e-mail que recebe as mesmas notificações; deixar vazio desliga o
-canal e o sino continua funcionando. O envio passa pelo `worker` (job
-`SendNotificationEmailJob`) e usa o SMTP configurado nas variáveis `MAIL_*`. Sem
-SMTP (`MAIL_MAILER=log`, o padrão), a mensagem fica no log em vez de falhar.
+informa um e-mail que recebe as notificações e escolhe, por tipo, o que vai para
+o sino e o que também vai por e-mail. Deixar o e-mail vazio desliga o canal
+externo; o sino segue a matriz. Sem preferência salva, todos os canais ficam
+ligados. O envio passa pelo `worker` (job `SendNotificationEmailJob`) e usa o
+SMTP configurado nas variáveis `MAIL_*`. Sem SMTP (`MAIL_MAILER=log`, o padrão),
+a mensagem fica no log em vez de falhar.
 
 ## Faturas de frete (contas a pagar)
 
@@ -658,7 +660,7 @@ docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_t
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
 
-A suíte tem **343 testes** (unitário, feature, arquitetura), todos rodando em
+A suíte tem **350 testes** (unitário, feature, arquitetura), todos rodando em
 PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
 `postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
 `postgres-data` é inicializado. Se ele faltar, crie à mão:

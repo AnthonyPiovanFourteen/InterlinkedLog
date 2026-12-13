@@ -33,6 +33,7 @@ erDiagram
     companies ||--o{ app_notifications : "company_id"
     contracts ||--o{ app_notifications : "contract_id"
     companies ||--o| tracking_webhook_tokens : "company_id"
+    companies ||--o| notification_preferences : "company_id"
     companies ||--o{ carrier_credentials : "company_id"
     carriers ||--o{ carrier_credentials : "carrier_id"
     quotations ||--o{ quotation_gateway_attempts : "quotation_id"
@@ -740,6 +741,25 @@ invalida o anterior. O endpoint público é
 
 ---
 
+## Tabela: `notification_preferences`
+
+Canais ligados por empresa e tipo. Sem linha, todos os canais ficam ligados
+(comportamento padrão).
+
+| Coluna | Tipo | Null | Descrição |
+|--------|------|------|-----------|
+| `company_id` | UUID | N | PK e FK → `companies.id` (cascade) |
+| `tracking_in_app` / `tracking_email` | BOOLEAN | N | Tipo `RASTREIO` (default `true`) |
+| `delivery_in_app` / `delivery_email` | BOOLEAN | N | Tipo `ENTREGA` (default `true`) |
+| `delay_in_app` / `delay_email` | BOOLEAN | N | Tipo `ATRASO` (default `true`) |
+| `pod_in_app` / `pod_email` | BOOLEAN | N | Tipo `POD` (default `true`) |
+| `created_at` / `updated_at` | TIMESTAMP | N | Auditoria |
+
+O sino e o e-mail são independentes: desligar um não desliga o outro. O e-mail
+também depende de `companies.notification_email` estar preenchido.
+
+---
+
 ## Tabela: `audit_logs`
 
 Trilha de auditoria de ações dos usuários.
@@ -959,6 +979,7 @@ Migrations de `2026-12-13` (faturas, cotação completa, documentos fiscais, POD
 | `2026_12_13_000004_add_pod_and_notifications` | `contracts.pod_path`/`pod_name`/`pod_uploaded_at` e `app_notifications` |
 | `2026_12_13_000005_create_tracking_webhook_tokens` | `tracking_webhook_tokens` (token de entrada de rastreio por empresa) |
 | `2026_12_13_000006_add_notification_email_to_companies` | `companies.notification_email` (e-mail dos alertas, opcional) |
+| `2026_12_13_000007_create_notification_preferences` | `notification_preferences` (matriz sino/e-mail por tipo, uma linha por empresa) |
 
 ### Comandos
 

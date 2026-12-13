@@ -265,7 +265,7 @@ O `interlinkedlog_test` é criado automaticamente na primeira inicialização do
 ```bash
 # PRIMÁRIO — container (sem composer install em runtime; imagem com dev deps)
 docker compose up -d
-docker compose run --rm test            # roda os 343 testes contra interlinkedlog_test
+docker compose run --rm test            # roda os 350 testes contra interlinkedlog_test
 
 # Local — exige PHP com pdo_pgsql no host e o PostgreSQL do compose de pé
 # (porta 127.0.0.1:5432). Na dúvida, use o container acima.
@@ -382,8 +382,10 @@ curl -X POST https://interlinkedlog.com.br/api/v1/tracking/webhook \
 
 ### Alertas por e-mail
 
-Opcional. O admin define o endereço em **Atendimento → Configuração → Alertas
-por e-mail**; deixar vazio desliga o canal e o sino continua funcionando.
+Opcional. O admin define o endereço em **Atendimento → Configuração → Notificações**
+e escolhe, por tipo (rastreio, entrega, atraso e comprovante), se ele aparece no
+sino e se também vai por e-mail. Deixar o endereço vazio desliga o canal
+externo; a matriz do sino continua valendo.
 
 1. Configure o SMTP no `.env` da raiz e recrie backend e worker:
 

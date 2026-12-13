@@ -5,6 +5,7 @@ import { Bot, Copy, Headset, KeyRound, Mail, Sparkles, Webhook } from "lucide-re
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +15,7 @@ import { ChatComposer, ChatThread, SupportChat } from "@/shared/components/organ
 import { formatTime, statusLabel, type ChatConversation } from "@/lib/support-chat";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/lib/api";
+import { notificationTypeLabels } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/atendimento")({
@@ -24,6 +26,23 @@ export const Route = createFileRoute("/atendimento")({
 interface Settings {
   assistant: { engine: "ia" | "regras"; provider: string | null; model: string | null };
   webhook: { url: string | null; configured: boolean; secret: string | null; events: string[] };
+}
+
+type NotificationType = "RASTREIO" | "ENTREGA" | "ATRASO" | "POD";
+type NotificationChannelPrefs = Record<NotificationType, { in_app: boolean; email: boolean }>;
+
+const notificationTypes: NotificationType[] = ["RASTREIO", "ENTREGA", "ATRASO", "POD"];
+
+const defaultNotificationPrefs: NotificationChannelPrefs = {
+  RASTREIO: { in_app: true, email: true },
+  ENTREGA: { in_app: true, email: true },
+  ATRASO: { in_app: true, email: true },
+  POD: { in_app: true, email: true },
+};
+
+interface NotificationSettings {
+  notification_email: string | null;
+  preferences: NotificationChannelPrefs;
 }
 
 const providerLabel: Record<string, string> = {
@@ -222,15 +241,16 @@ function Configuration({ settings }: { settings: Settings }) {
   const [newSecret, setNewSecret] = useState<string | null>(null);
   const [inbound, setInbound] = useState<{ token: string; url: string } | null>(null);
   const [notificationEmail, setNotificationEmail] = useState("");
+  const [prefs, setPrefs] = useState<NotificationChannelPrefs>(defaultNotificationPrefs);
   const emailSettings = useQuery({
     queryKey: ["notification-settings"],
     queryFn: () =>
-      api
-        .get<{ data: { notification_email: string | null } }>("/notifications/settings")
-        .then((r) => r.data),
+      api.get<{ data: NotificationSettings }>("/notifications/settings").then((r) => r.data),
   });
   useEffect(() => {
-    if (emailSettings.data) setNotificationEmail(emailSettings.data.notification_email ?? "");
+    if (!emailSettings.data) return;
+    setNotificationEmail(emailSettings.data.notification_email ?? "");
+    setPrefs({ ...defaultNotificationPrefs, ...emailSettings.data.preferences });
   }, [emailSettings.data]);
 
   const save = useMutation({
@@ -270,19 +290,25 @@ function Configuration({ settings }: { settings: Settings }) {
   const saveEmail = useMutation({
     mutationFn: () =>
       api
-        .put<{ data: { notification_email: string | null } }>("/notifications/settings", {
+        .put<{ data: NotificationSettings }>("/notifications/settings", {
           notification_email: notificationEmail.trim() || null,
+          preferences: prefs,
         })
         .then((r) => r.data),
     onSuccess: (data) => {
       queryClient.setQueryData(["notification-settings"], data);
       setNotificationEmail(data.notification_email ?? "");
-      toast.success(
-        data.notification_email ? "E-mail de alertas salvo." : "Alertas por e-mail desligados.",
-      );
+      setPrefs(data.preferences);
+      toast.success("Preferências de notificação salvas.");
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  const togglePref = (type: NotificationType, channel: "in_app" | "email", checked: boolean) => {
+    setPrefs((current) => ({
+      ...current,
+      [type]: { ...current[type], [channel]: checked },
+    }));
+  };
   const testAi = useMutation({
     mutationFn: () =>
       api
@@ -396,19 +422,19 @@ function Configuration({ settings }: { settings: Settings }) {
         </CardContent>
       </Card>
 
-      <Card className="border-border/70 shadow-none">
+      <Card className="border-border/70 shadow-none lg:col-span-2">
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base">
-            <Mail className="h-4 w-4" /> Alertas por e-mail
+            <Mail className="h-4 w-4" /> Notificações
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-4">
           <p className="text-muted-foreground text-xs leading-relaxed">
-            Recebe entrega, ocorrência, atraso e comprovante. Deixe vazio para desligar; o sino
-            continua funcionando.
+            Escolha o que aparece no sino e o que também vai por e-mail. Deixe o e-mail vazio para
+            desligar o canal externo.
           </p>
           <div className="space-y-1.5">
-            <Label>E-mail</Label>
+            <Label>E-mail dos alertas</Label>
             <Input
               type="email"
               value={notificationEmail}
@@ -416,11 +442,43 @@ function Configuration({ settings }: { settings: Settings }) {
               onChange={(e) => setNotificationEmail(e.target.value)}
             />
           </div>
+          <div className="overflow-hidden rounded-md border border-border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/40 text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium">Tipo</th>
+                  <th className="px-3 py-2 text-center font-medium">Sino</th>
+                  <th className="px-3 py-2 text-center font-medium">E-mail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {notificationTypes.map((type) => (
+                  <tr key={type} className="border-t border-border">
+                    <td className="px-3 py-2">{notificationTypeLabels[type]}</td>
+                    <td className="px-3 py-2 text-center">
+                      <Checkbox
+                        checked={prefs[type].in_app}
+                        onCheckedChange={(value) => togglePref(type, "in_app", value === true)}
+                        aria-label={`${notificationTypeLabels[type]} no sino`}
+                      />
+                    </td>
+                    <td className="px-3 py-2 text-center">
+                      <Checkbox
+                        checked={prefs[type].email}
+                        onCheckedChange={(value) => togglePref(type, "email", value === true)}
+                        aria-label={`${notificationTypeLabels[type]} por e-mail`}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <Button disabled={saveEmail.isPending} onClick={() => saveEmail.mutate()}>
-            {saveEmail.isPending ? "Salvando..." : "Salvar e-mail"}
+            {saveEmail.isPending ? "Salvando..." : "Salvar notificações"}
           </Button>
           <p className="text-muted-foreground text-xs">
-            O envio usa o SMTP configurado no servidor (<code>MAIL_*</code>).
+            O e-mail usa o SMTP do servidor (<code>MAIL_*</code>) e passa pelo worker.
           </p>
         </CardContent>
       </Card>
