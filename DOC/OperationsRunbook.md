@@ -264,7 +264,7 @@ O `interlinkedlog_test` é criado automaticamente na primeira inicialização do
 ```bash
 # PRIMÁRIO — container (sem composer install em runtime; imagem com dev deps)
 docker compose up -d
-docker compose run --rm test            # roda os 315 testes contra interlinkedlog_test
+docker compose run --rm test            # roda os 322 testes contra interlinkedlog_test
 
 # Local — exige PHP com pdo_pgsql no host e o PostgreSQL do compose de pé
 # (porta 127.0.0.1:5432). Na dúvida, use o container acima.

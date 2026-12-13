@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\CarrierCredentialController;
 use App\Http\Controllers\Api\CarrierInvoiceController;
 use App\Http\Controllers\Api\CompanyController;
 use App\Http\Controllers\Api\ContractController;
+use App\Http\Controllers\Api\FiscalDocumentController;
 use App\Http\Controllers\Api\FreightTableController;
 use App\Http\Controllers\Api\QuotationController;
 use App\Http\Controllers\Api\ReportController;
@@ -64,6 +65,13 @@ Route::prefix('v1')->group(function () {
         Route::post('carrier-invoices/{id}/cancel', [CarrierInvoiceController::class, 'cancel']);
         Route::post('carrier-invoices/{id}/attachment', [CarrierInvoiceController::class, 'uploadAttachment']);
         Route::get('carrier-invoices/{id}/attachment', [CarrierInvoiceController::class, 'downloadAttachment']);
+
+        // Documentos fiscais recebidos: NF-e/CT-e autorizados, sem emissão.
+        Route::get('fiscal-documents', [FiscalDocumentController::class, 'index']);
+        Route::post('fiscal-documents', [FiscalDocumentController::class, 'store']);
+        Route::get('fiscal-documents/{id}', [FiscalDocumentController::class, 'show']);
+        Route::patch('fiscal-documents/{id}/contract', [FiscalDocumentController::class, 'link']);
+        Route::get('fiscal-documents/{id}/xml', [FiscalDocumentController::class, 'download']);
 
         Route::get('tracking', [TrackingController::class, 'index']);
         Route::get('tracking/{contractId}', [TrackingController::class, 'show']);

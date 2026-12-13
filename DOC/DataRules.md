@@ -28,6 +28,8 @@ erDiagram
     carrier_invoices ||--o{ carrier_invoice_items : "carrier_invoice_id"
     contracts ||--o{ carrier_invoice_items : "contract_id"
     carrier_invoices ||--o{ carrier_invoice_payments : "carrier_invoice_id"
+    companies ||--o{ fiscal_documents : "company_id"
+    contracts ||--o{ fiscal_documents : "contract_id"
     companies ||--o{ carrier_credentials : "company_id"
     carriers ||--o{ carrier_credentials : "carrier_id"
     quotations ||--o{ quotation_gateway_attempts : "quotation_id"
@@ -651,6 +653,39 @@ Pagamentos (totais ou parciais) de uma fatura.
 | `created_by` | UUID | S | FK → `users.id` (null on delete) |
 
 **Índice:** `(carrier_invoice_id, paid_at)`.
+
+---
+
+## Tabela: `fiscal_documents`
+
+XML de NF-e/CT-e recebido, armazenado e vinculado (opcionalmente) a um contrato.
+Não há emissão fiscal.
+
+| Coluna | Tipo | Null | Descrição |
+|--------|------|------|-----------|
+| `id` | UUID | N | Chave primária |
+| `company_id` | UUID | N | FK → `companies.id` (cascade) |
+| `contract_id` | UUID | S | FK → `contracts.id` (null on delete) |
+| `type` | VARCHAR(3) | N | `NFE` ou `CTE` |
+| `access_key` | VARCHAR(44) | N | Chave de acesso |
+| `series` | VARCHAR(10) | S | Série |
+| `number` | VARCHAR(20) | S | Número |
+| `issued_at` | DATETIME | S | Emissão |
+| `status` | VARCHAR(20) | N | `AUTORIZADA`, `CANCELADA`, `INUTILIZADA`, `DESCONHECIDA` |
+| `issuer_cnpj` / `issuer_name` | VARCHAR | S | Emitente |
+| `recipient_cnpj` / `recipient_name` | VARCHAR | S | Destinatário |
+| `total_value` | DECIMAL(12,2) | S | Valor total |
+| `weight` | DECIMAL(10,3) | S | Peso (kg) |
+| `volume` | DECIMAL(10,4) | S | Volume (m³), quando houver |
+| `item_count` | INT | S | Itens da NF-e ou NF-e vinculadas ao CT-e |
+| `nfe_keys` | JSON | S | Chaves das NF-e cobertas pelo CT-e |
+| `xml_path` / `xml_name` | VARCHAR | S | Arquivo no volume privado e nome original |
+| `notes` | TEXT | S | Observações |
+| `uploaded_by` | UUID | S | FK → `users.id` (null on delete) |
+
+**Único:** `(company_id, type, access_key)` — impede importar o mesmo documento
+duas vezes. **Índices:** `(company_id, type)`, `(company_id, issued_at)`,
+`(company_id, contract_id)`.
 
 ---
 

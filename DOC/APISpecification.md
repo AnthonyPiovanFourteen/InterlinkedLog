@@ -649,6 +649,62 @@ aprovado, vira `PAGA`. Não há integração bancária, ERP ou emissão fiscal.
 
 ---
 
+## Fiscal Documents (NF-e/CT-e)
+
+Recebimento e consulta de XML já autorizado/protocolado. **Não emite** documento
+fiscal. Leitura liberada para a empresa; upload e vínculo restritos a **Admin**.
+
+| Método | Path | Descrição |
+|--------|------|-----------|
+| GET | `/fiscal-documents` | Lista; filtros `type` (`NFE`/`CTE`), `search`, `contract_id`, `issued_from`, `issued_to` |
+| POST | `/fiscal-documents` | Importa XML (`multipart/form-data`) |
+| GET | `/fiscal-documents/{id}` | Detalha documento |
+| PATCH | `/fiscal-documents/{id}/contract` | Vincula/desvincula contrato |
+| GET | `/fiscal-documents/{id}/xml` | Baixa o XML original |
+
+**POST `/fiscal-documents`** (`multipart/form-data`):
+```
+type: NFE | CTE
+file: XML autorizado/protocolado
+contract_id: uuid | opcional
+```
+
+**PATCH `/fiscal-documents/{id}/contract`** (JSON):
+```json
+{ "contract_id": "uuid | null" }
+```
+
+**Resposta:**
+```json
+{
+  "id": "uuid",
+  "type": "NFE | CTE",
+  "access_key": "44 dígitos",
+  "series": "string | null",
+  "number": "string | null",
+  "issued_at": "datetime | null",
+  "status": "AUTORIZADA | CANCELADA | INUTILIZADA | DESCONHECIDA",
+  "issuer_cnpj": "string | null",
+  "issuer_name": "string | null",
+  "recipient_cnpj": "string | null",
+  "recipient_name": "string | null",
+  "total_value": "float | null",
+  "weight": "float | null",
+  "volume": "float | null",
+  "item_count": "int | null",
+  "nfe_keys": ["44 dígitos (CT-e)"],
+  "contract_id": "uuid | null",
+  "has_xml": true,
+  "xml_name": "string | null"
+}
+```
+
+O parser extrai a chave de acesso, série, número, emissão, emitente,
+destinatário, valor, peso e itens do XML da NF-e; no CT-e, extrai também as
+chaves das NF-e vinculadas. Documento repetido (mesma chave/tipo/empresa) → 422.
+
+---
+
 ## Tracking (Rastreamento)
 
 | Método | Path | Descrição |
@@ -947,6 +1003,7 @@ no log e retentada como as demais.
 | `/quotations` | QuotationController | 5 | Requer token |
 | `/contracts` | ContractController | 6 | Requer token |
 | `/carrier-invoices` | CarrierInvoiceController | 11 | Requer token (Admin) |
+| `/fiscal-documents` | FiscalDocumentController | 5 | Requer token (leitura: empresa; upload/vínculo: Admin) |
 | `/tracking` | TrackingController | 3 | Requer token |
 | `/reports` | ReportController | 2 | Requer token |
 | `/audit-logs` | AuditLogController | 2 | Requer token |

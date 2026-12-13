@@ -15,6 +15,7 @@ import { Route as RastreamentoRouteImport } from './routes/rastreamento'
 import { Route as LogsRouteImport } from './routes/logs'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as FaturasRouteImport } from './routes/faturas'
+import { Route as DocumentosRouteImport } from './routes/documentos'
 import { Route as ContratacoesRouteImport } from './routes/contratacoes'
 import { Route as AuditoriaRouteImport } from './routes/auditoria'
 import { Route as AtendimentoRouteImport } from './routes/atendimento'
@@ -51,6 +52,11 @@ const LoginRoute = LoginRouteImport.update({
 const FaturasRoute = FaturasRouteImport.update({
   id: '/faturas',
   path: '/faturas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocumentosRoute = DocumentosRouteImport.update({
+  id: '/documentos',
+  path: '/documentos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ContratacoesRoute = ContratacoesRouteImport.update({
@@ -94,6 +100,7 @@ export interface FileRoutesByFullPath {
   '/atendimento': typeof AtendimentoRoute
   '/auditoria': typeof AuditoriaRoute
   '/contratacoes': typeof ContratacoesRoute
+  '/documentos': typeof DocumentosRoute
   '/faturas': typeof FaturasRoute
   '/login': typeof LoginRoute
   '/logs': typeof LogsRoute
@@ -109,6 +116,7 @@ export interface FileRoutesByTo {
   '/atendimento': typeof AtendimentoRoute
   '/auditoria': typeof AuditoriaRoute
   '/contratacoes': typeof ContratacoesRoute
+  '/documentos': typeof DocumentosRoute
   '/faturas': typeof FaturasRoute
   '/login': typeof LoginRoute
   '/logs': typeof LogsRoute
@@ -125,6 +133,7 @@ export interface FileRoutesById {
   '/atendimento': typeof AtendimentoRoute
   '/auditoria': typeof AuditoriaRoute
   '/contratacoes': typeof ContratacoesRoute
+  '/documentos': typeof DocumentosRoute
   '/faturas': typeof FaturasRoute
   '/login': typeof LoginRoute
   '/logs': typeof LogsRoute
@@ -142,6 +151,7 @@ export interface FileRouteTypes {
     | '/atendimento'
     | '/auditoria'
     | '/contratacoes'
+    | '/documentos'
     | '/faturas'
     | '/login'
     | '/logs'
@@ -157,6 +167,7 @@ export interface FileRouteTypes {
     | '/atendimento'
     | '/auditoria'
     | '/contratacoes'
+    | '/documentos'
     | '/faturas'
     | '/login'
     | '/logs'
@@ -172,6 +183,7 @@ export interface FileRouteTypes {
     | '/atendimento'
     | '/auditoria'
     | '/contratacoes'
+    | '/documentos'
     | '/faturas'
     | '/login'
     | '/logs'
@@ -188,6 +200,7 @@ export interface RootRouteChildren {
   AtendimentoRoute: typeof AtendimentoRoute
   AuditoriaRoute: typeof AuditoriaRoute
   ContratacoesRoute: typeof ContratacoesRoute
+  DocumentosRoute: typeof DocumentosRoute
   FaturasRoute: typeof FaturasRoute
   LoginRoute: typeof LoginRoute
   LogsRoute: typeof LogsRoute
@@ -241,6 +254,13 @@ declare module '@tanstack/react-router' {
       path: '/faturas'
       fullPath: '/faturas'
       preLoaderRoute: typeof FaturasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/documentos': {
+      id: '/documentos'
+      path: '/documentos'
+      fullPath: '/documentos'
+      preLoaderRoute: typeof DocumentosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/contratacoes': {
@@ -300,6 +320,7 @@ const rootRouteChildren: RootRouteChildren = {
   AtendimentoRoute: AtendimentoRoute,
   AuditoriaRoute: AuditoriaRoute,
   ContratacoesRoute: ContratacoesRoute,
+  DocumentosRoute: DocumentosRoute,
   FaturasRoute: FaturasRoute,
   LoginRoute: LoginRoute,
   LogsRoute: LogsRoute,

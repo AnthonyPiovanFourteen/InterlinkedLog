@@ -10,6 +10,24 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Documentos fiscais (Fase 3.1)
+
+*2026-12-13*
+
+- Novo módulo **Documentos**: importa XML autorizado/protocolado de **NF-e** e
+  **CT-e**, sem emitir, assinar ou substituir o emissor fiscal.
+- Parser extrai chave de acesso, série, número, emissão, emitente, destinatário,
+  valor, peso, itens e, no CT-e, as chaves das NF-e cobertas.
+- XML armazenado no volume `backend-storage`, com download; documentos
+  deduplicados por chave/tipo/empresa.
+- Lista com filtros por tipo, chave/número/emitente e período; vínculo manual ao
+  contrato.
+- Leitura liberada para a empresa; upload e vínculo restritos a Admin.
+- 7 novos testes de upload/parsing, CT-e, vínculo, duplicidade, XML inválido,
+  tenancy e permissões; suíte em **322** testes.
+
+---
+
 ## Cotação completa (Fase 2.1)
 
 *2026-12-13*

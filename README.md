@@ -30,6 +30,7 @@ por webhook.
 | Integrações | Braspress, Jadlog, Jamef, Loggi e Rodonaves; ViaCEP (CEP) e BrasilAPI (CNPJ) |
 | Atendimento | Chat com IA dentro da plataforma, por qualquer API no formato da OpenAI — OpenRouter ou Google AI Studio, com plano gratuito (sem chave, assistente por regras) |
 | Financeiro | Faturas de frete (contas a pagar): vínculo com contratos, aprovação, pagamento total/parcial e anexos |
+| Documentos fiscais | Recebimento de NF-e/CT-e em XML, armazenamento, consulta e vínculo ao contrato — sem emissão |
 | Empacotamento | Docker Compose (postgres + backend + worker + frontend) |
 | Qualidade | PHPUnit, Vitest, PHPStan 5 + PHPat, Pint, ESLint, hadolint, CI com 6 jobs |
 
@@ -228,6 +229,26 @@ fiscal.
 Sem ERP/emissor: o lançamento é manual e o sistema está pronto para receber
 integração depois. O backup do PostgreSQL **não** inclui os anexos; copie o
 volume `backend-storage` à parte.
+
+## Documentos fiscais (NF-e/CT-e)
+
+O módulo **Documentos** recebe o XML já autorizado/protocolado pela SEFAZ e
+guarda o documento para consulta e vínculo com a contratação. **Não emite
+NF-e/CT-e**, não assina XML e não substitui o emissor fiscal.
+
+- Upload de XML de **NF-e** ou **CT-e** (até 10 MB), com extração de chave de
+  acesso, série, número, emissão, emitente, destinatário, valor, peso, itens e,
+  no CT-e, as chaves das NF-e vinculadas.
+- XML armazenado no volume `backend-storage` e disponível para download.
+- Lista com filtros por tipo, chave/número/emitente e período; detalhe com a
+  chave completa.
+- Vínculo manual ao contrato; documentos sem vínculo ficam disponíveis para
+  associação depois.
+- Leitura liberada para a empresa; upload e vínculo restritos a administradores.
+- Deduplicação por chave de acesso dentro da empresa.
+
+O XML precisa vir do emissor/transportadora; a ponte sistema-a-sistema com
+ERP/SEFAZ continua fora do escopo desta fase.
 
 ## Cadastro único de transportadoras
 
@@ -596,7 +617,7 @@ docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_t
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
 
-A suíte tem **315 testes** (unitário, feature, arquitetura), todos rodando em
+A suíte tem **322 testes** (unitário, feature, arquitetura), todos rodando em
 PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
 `postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
 `postgres-data` é inicializado. Se ele faltar, crie à mão:

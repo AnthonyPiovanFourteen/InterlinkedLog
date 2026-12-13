@@ -4,6 +4,7 @@ import {
   FileText,
   ClipboardCheck,
   MapPin,
+  Files,
   Headset,
   Receipt,
   Truck,
@@ -31,6 +32,7 @@ const principais = [
   { title: "Cotações", url: "/cotacoes", icon: FileText },
   { title: "Contratações", url: "/contratacoes", icon: ClipboardCheck },
   { title: "Rastreamento", url: "/rastreamento", icon: MapPin },
+  { title: "Documentos", url: "/documentos", icon: Files },
   { title: "Atendimento", url: "/atendimento", icon: Headset },
 ];
 
