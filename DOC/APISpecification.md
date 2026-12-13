@@ -539,6 +539,71 @@ Os dois são validados como `uuid` (malformado → `422`).
 
 ---
 
+## Carrier Invoices (Faturas de Frete)
+
+Controle de **contas a pagar** de frete. Todas as rotas são restritas a
+**Admin** e filtradas pela empresa do token.
+
+| Método | Path | Descrição |
+|--------|------|-----------|
+| GET | `/carrier-invoices/summary` | Resumo (em aberto, vencidas, pagas no mês, divergências) |
+| GET | `/carrier-invoices` | Lista faturas; filtros `status`, `search`, `carrier_id`, `due_from`, `due_to`, `overdue` |
+| POST | `/carrier-invoices` | Registra fatura com itens vinculados a contratos |
+| GET | `/carrier-invoices/{id}` | Detalha fatura, itens e pagamentos |
+| PUT | `/carrier-invoices/{id}` | Atualiza fatura antes da aprovação |
+| POST | `/carrier-invoices/{id}/approve` | Aprova a fatura |
+| POST | `/carrier-invoices/{id}/pay` | Registra pagamento total ou parcial |
+| POST | `/carrier-invoices/{id}/dispute` | Contesta a fatura com motivo |
+| POST | `/carrier-invoices/{id}/cancel` | Cancela a fatura com motivo |
+| POST | `/carrier-invoices/{id}/attachment` | Envia anexo (`file`: PDF/XML/JPG/PNG, até 10 MB) |
+| GET | `/carrier-invoices/{id}/attachment` | Baixa o anexo |
+
+**Status:** `RECEBIDA`, `EM_CONFERENCIA`, `APROVADA`, `CONTESTADA`, `PAGA`,
+`CANCELADA`. “Vencida” é derivado do `due_date`, não é status.
+
+**POST `/carrier-invoices`** (JSON):
+```json
+{
+  "carrier_id": "uuid",
+  "invoice_number": "12345",
+  "series": "1",
+  "issued_at": "2026-12-01",
+  "due_date": "2026-12-15",
+  "original_due_date": "2026-12-15",
+  "payment_method": "BOLETO",
+  "notes": "opcional",
+  "items": [
+    {
+      "contract_id": "uuid",
+      "charged_value": 180.64,
+      "approved_value": 180.64,
+      "cte_number": "opcional",
+      "notes": "opcional"
+    }
+  ]
+}
+```
+
+O `calculated_value` de cada item vem do `final_value` do contrato. Todos os
+contratos precisam ser da transportadora informada e da mesma empresa.
+
+**POST `/carrier-invoices/{id}/pay`** (JSON):
+```json
+{
+  "amount": 90.32,
+  "paid_at": "2026-12-10",
+  "method": "PIX",
+  "reference": "opcional",
+  "notes": "opcional"
+}
+```
+
+Formas de pagamento: `PIX`, `BOLETO`, `TRANSFERENCIA`, `DINHEIRO`, `OUTRO`.
+Pagamento parcial mantém o status `APROVADA`; quando a soma atinge o valor
+aprovado, vira `PAGA`. Não há integração bancária, ERP ou emissão fiscal.
+
+---
+
 ## Tracking (Rastreamento)
 
 | Método | Path | Descrição |
@@ -836,6 +901,7 @@ no log e retentada como as demais.
 | `/freight-tables` | FreightTableController | 5 (CRUD) | Requer token |
 | `/quotations` | QuotationController | 5 | Requer token |
 | `/contracts` | ContractController | 6 | Requer token |
+| `/carrier-invoices` | CarrierInvoiceController | 11 | Requer token (Admin) |
 | `/tracking` | TrackingController | 3 | Requer token |
 | `/reports` | ReportController | 2 | Requer token |
 | `/audit-logs` | AuditLogController | 2 | Requer token |

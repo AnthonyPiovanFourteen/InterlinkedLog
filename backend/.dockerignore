@@ -9,4 +9,5 @@ storage/logs/*.log
 storage/framework/cache/data/*
 storage/framework/views/*.php
 storage/framework/sessions/*
+storage/framework/testing
 bootstrap/cache/*.php

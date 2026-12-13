@@ -80,7 +80,12 @@ class ApiContractTest extends ApiTestCase
 
             $uri = preg_replace('/\{[^}]+\}/', '00000000-0000-0000-0000-000000000000', $route->uri());
 
-            $response = $this->call($method, '/'.$uri);
+            // Cada rota sai de um IP diferente: o throttle de 60/min por IP
+            // dispararia 429 no meio do laço, escondendo o 401 que o teste
+            // realmente verifica.
+            $response = $this->call($method, '/'.$uri, [], [], [], [
+                'REMOTE_ADDR' => '10.'.intdiv($tested, 250).'.'.($tested % 250).'.1',
+            ]);
             $this->assertSame(
                 401,
                 $response->getStatusCode(),

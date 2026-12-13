@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CarrierController;
 use App\Http\Controllers\Api\CarrierCredentialController;
+use App\Http\Controllers\Api\CarrierInvoiceController;
 use App\Http\Controllers\Api\CompanyController;
 use App\Http\Controllers\Api\ContractController;
 use App\Http\Controllers\Api\FreightTableController;
@@ -49,6 +50,20 @@ Route::prefix('v1')->group(function () {
         Route::get('contracts/{id}', [ContractController::class, 'show']);
         Route::post('contracts/{id}/cancel', [ContractController::class, 'cancel']);
         Route::patch('contracts/{id}/cte', [ContractController::class, 'updateCte']);
+
+        // Contas a pagar de frete: a fatura da transportadora vinculada aos
+        // contratos. O resumo vem antes de {id} para não ser capturado como id.
+        Route::get('carrier-invoices/summary', [CarrierInvoiceController::class, 'summary']);
+        Route::get('carrier-invoices', [CarrierInvoiceController::class, 'index']);
+        Route::post('carrier-invoices', [CarrierInvoiceController::class, 'store']);
+        Route::get('carrier-invoices/{id}', [CarrierInvoiceController::class, 'show']);
+        Route::put('carrier-invoices/{id}', [CarrierInvoiceController::class, 'update']);
+        Route::post('carrier-invoices/{id}/approve', [CarrierInvoiceController::class, 'approve']);
+        Route::post('carrier-invoices/{id}/pay', [CarrierInvoiceController::class, 'pay']);
+        Route::post('carrier-invoices/{id}/dispute', [CarrierInvoiceController::class, 'dispute']);
+        Route::post('carrier-invoices/{id}/cancel', [CarrierInvoiceController::class, 'cancel']);
+        Route::post('carrier-invoices/{id}/attachment', [CarrierInvoiceController::class, 'uploadAttachment']);
+        Route::get('carrier-invoices/{id}/attachment', [CarrierInvoiceController::class, 'downloadAttachment']);
 
         Route::get('tracking', [TrackingController::class, 'index']);
         Route::get('tracking/{contractId}', [TrackingController::class, 'show']);

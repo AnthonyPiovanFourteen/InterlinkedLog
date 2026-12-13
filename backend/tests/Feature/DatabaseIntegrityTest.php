@@ -80,6 +80,7 @@ class DatabaseIntegrityTest extends TestCase
     {
         foreach ([
             'users', 'freight_tables', 'contracts', 'quotations', 'audit_logs', 'system_logs',
+            'carrier_invoices',
         ] as $table) {
             $this->assertTrue(Schema::hasColumn($table, 'company_id'), "{$table} deveria ter company_id");
         }

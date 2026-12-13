@@ -5,6 +5,7 @@ import {
   ClipboardCheck,
   MapPin,
   Headset,
+  Receipt,
   Truck,
   Users,
   ShieldCheck,
@@ -34,6 +35,8 @@ const principais = [
 ];
 
 const cadastros = [{ title: "Transportadoras", url: "/transportadoras", icon: Truck }];
+
+const financeiro = [{ title: "Faturas", url: "/faturas", icon: Receipt }];
 
 const sistema = [
   { title: "Usuários", url: "/usuarios", icon: Users },
@@ -102,6 +105,26 @@ export function AppSidebar() {
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+
+        {isAdmin && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Financeiro</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {financeiro.map((item) => (
+                  <SidebarMenuItem key={item.url}>
+                    <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
+                      <Link to={item.url}>
+                        <item.icon />
+                        <span>{item.title}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
 
         {isAdmin && (
           <SidebarGroup>

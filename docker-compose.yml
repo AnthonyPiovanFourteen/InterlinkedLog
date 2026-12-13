@@ -70,6 +70,10 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_TIMEOUT: ${LLM_TIMEOUT:-60}
       LLM_COMPANY_CALLS_PER_HOUR: ${LLM_COMPANY_CALLS_PER_HOUR:-100}
+    volumes:
+      # Anexos de faturas (PDF/XML/imagem) e demais arquivos privados.
+      # O backup do PostgreSQL não inclui este volume; copie-o à parte.
+      - backend-storage:/app/storage/app
     depends_on:
       postgres:
         condition: service_healthy
@@ -162,6 +166,7 @@ services:
 
 volumes:
   postgres-data:
+  backend-storage:
 
 networks:
   default:

@@ -10,6 +10,30 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Faturas de frete (contas a pagar)
+
+*2026-12-13*
+
+- Novo módulo **Faturas**, restrito a administradores: cadastro manual da
+  fatura da transportadora, vínculo com um ou mais contratos, comparação entre
+  valor contratado/cobrado/aprovado, status, contestação/cancelamento,
+  pagamento total ou parcial e anexo PDF/XML/imagem.
+- Fluxo `RECEBIDA → EM_CONFERENCIA → APROVADA → PAGA`, com `CONTESTADA` e
+  `CANCELADA`; “vencida” é derivado do vencimento.
+- Resumo de em aberto, vencidas, pagas no mês e divergências; auditoria de
+  criação, edição, aprovação, pagamento, contestação, cancelamento e anexo.
+- Anexos no volume `backend-storage` (`/app/storage/app`), fora do `pg_dump`;
+  o backup do volume precisa ser agendado à parte.
+- Sem ERP, emissor fiscal ou integração bancária: o lançamento é manual. A
+  estrutura fica pronta para receber essas integrações depois.
+- **Inspiração:** o desenho partiu de conceitos de TMS (cotação, fatura,
+  NF-e/CT-e), mas a implementação é própria — sem copiar código, endpoints,
+  textos ou telas de terceiros.
+- **Testes:** 11 novos testes de fluxo, tenancy, permissões e anexo; suíte em
+  **310** testes.
+
+---
+
 ## Preparação para deploy em VPS
 
 *2026-12-07*

@@ -29,6 +29,7 @@ por webhook.
 | Fila | Laravel Queue sobre PostgreSQL (driver `database`), com worker próprio |
 | Integrações | Braspress, Jadlog, Jamef, Loggi e Rodonaves; ViaCEP (CEP) e BrasilAPI (CNPJ) |
 | Atendimento | Chat com IA dentro da plataforma, por qualquer API no formato da OpenAI — OpenRouter ou Google AI Studio, com plano gratuito (sem chave, assistente por regras) |
+| Financeiro | Faturas de frete (contas a pagar): vínculo com contratos, aprovação, pagamento total/parcial e anexos |
 | Empacotamento | Docker Compose (postgres + backend + worker + frontend) |
 | Qualidade | PHPUnit, Vitest, PHPStan 5 + PHPat, Pint, ESLint, hadolint, CI com 6 jobs |
 
@@ -91,7 +92,7 @@ docker compose start
 # Derrubar mantendo o banco
 docker compose down
 
-# Derrubar e APAGAR o banco (reset total)
+# Derrubar e APAGAR o banco e os anexos (reset total)
 docker compose down -v
 
 # Rebuild forçado (se mexer no Dockerfile ou em deps)
@@ -187,6 +188,27 @@ Em modo automático, o humano só pode **acrescentar observação** — criar ev
 recusado com 422, e quem alimenta é o sincronismo, agendado a cada 30 minutos
 (`php artisan tracking:sync`). A deduplicação usa o identificador do evento na
 transportadora, então o job pode rodar quantas vezes for.
+
+## Faturas de frete (contas a pagar)
+
+O módulo **Faturas** controla a fatura que a transportadora cobra pela
+contratação. É uma **conta a pagar**, não faturamento ao cliente e não emissão
+fiscal.
+
+- Cadastro manual da fatura (transportadora, número/série, emissão,
+  vencimento, forma de pagamento e observações).
+- Vínculo com um ou mais contratos; o valor contratado é comparado com o
+  cobrado e o aprovado, destacando divergência.
+- Fluxo `RECEBIDA → EM_CONFERENCIA → APROVADA → PAGA`, com `CONTESTADA` e
+  `CANCELADA`.
+- Pagamento total ou parcial, com data, forma, referência e observação.
+- Anexo PDF/XML/imagem por fatura, guardado no volume `backend-storage`.
+- Resumo de em aberto, vencidas, pagas no mês e divergências.
+- Restrito a administradores; cada empresa vê apenas as próprias faturas.
+
+Sem ERP/emissor: o lançamento é manual e o sistema está pronto para receber
+integração depois. O backup do PostgreSQL **não** inclui os anexos; copie o
+volume `backend-storage` à parte.
 
 ## Cadastro único de transportadoras
 
@@ -457,7 +479,9 @@ produção.
 
 O PostgreSQL persiste no volume `postgres-data` (montado em
 `/var/lib/postgresql`). A porta `5432` só é publicada em `127.0.0.1` — o banco
-não fica exposto na rede.
+não fica exposto na rede. Os anexos das faturas ficam no volume
+`backend-storage` (`/app/storage/app`) e precisam ser copiados separadamente:
+o `pg_dump` não os inclui.
 
 Não há backup automático — agende `./scripts/backup-postgres.sh [dias]`
 (`pg_dump -Fc`, gera `backups/interlinkedlog-AAAAMMDD-HHMMSS.dump` e apaga os
@@ -553,7 +577,7 @@ docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_t
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
 
-A suíte tem **299 testes** (unitário, feature, arquitetura), todos rodando em
+A suíte tem **310 testes** (unitário, feature, arquitetura), todos rodando em
 PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
 `postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
 `postgres-data` é inicializado. Se ele faltar, crie à mão:

@@ -22,6 +22,11 @@ erDiagram
     contracts }o--|| quotations : "quotation_id"
     contracts }o--|| carriers : "carrier_id"
     contracts ||--o{ tracking_events : "contract_id"
+    companies ||--o{ carrier_invoices : "company_id"
+    carriers ||--o{ carrier_invoices : "carrier_id"
+    carrier_invoices ||--o{ carrier_invoice_items : "carrier_invoice_id"
+    contracts ||--o{ carrier_invoice_items : "contract_id"
+    carrier_invoices ||--o{ carrier_invoice_payments : "carrier_invoice_id"
     companies ||--o{ carrier_credentials : "company_id"
     carriers ||--o{ carrier_credentials : "carrier_id"
     quotations ||--o{ quotation_gateway_attempts : "quotation_id"
@@ -533,6 +538,80 @@ Eventos de rastreamento vinculados a contratos.
 
 **Único:** `(contract_id, external_id)` — é o que permite ao sincronismo rodar
 quantas vezes for sem duplicar evento.
+
+---
+
+## Tabela: `carrier_invoices`
+
+Fatura da transportadora (conta a pagar), vinculada a uma ou mais contratações.
+
+| Coluna | Tipo | Null | Descrição |
+|--------|------|------|-----------|
+| `id` | UUID | N | Chave primária |
+| `company_id` | UUID | N | FK → `companies.id` (cascade) |
+| `carrier_id` | UUID | N | FK → `carriers.id` |
+| `carrier_name` | VARCHAR | N | Nome desnormalizado para histórico |
+| `invoice_number` | VARCHAR(60) | N | Número da fatura |
+| `series` | VARCHAR(20) | N | Série (default `''`) |
+| `issued_at` | DATE | N | Emissão |
+| `due_date` | DATE | N | Vencimento atual |
+| `original_due_date` | DATE | N | Vencimento original |
+| `charged_total` | DECIMAL(12,2) | N | Soma dos valores cobrados |
+| `calculated_total` | DECIMAL(12,2) | N | Soma dos valores contratados |
+| `approved_total` | DECIMAL(12,2) | N | Soma dos valores aprovados |
+| `paid_total` | DECIMAL(12,2) | N | Soma dos pagamentos |
+| `status` | VARCHAR(30) | N | `RECEBIDA`, `EM_CONFERENCIA`, `APROVADA`, `CONTESTADA`, `PAGA`, `CANCELADA` |
+| `payment_method` | VARCHAR(30) | S | `PIX`, `BOLETO`, `TRANSFERENCIA`, `DINHEIRO`, `OUTRO` |
+| `notes` | TEXT | S | Observações |
+| `status_reason` | TEXT | S | Motivo da contestação/cancelamento |
+| `attachment_path` | VARCHAR | S | Caminho no disco privado |
+| `attachment_name` | VARCHAR | S | Nome original do anexo |
+| `approved_at` / `approved_by` | TIMESTAMP / UUID | S | Aprovação (usuário) |
+| `paid_at` | TIMESTAMP | S | Quando ficou totalmente paga |
+| `cancelled_at` | TIMESTAMP | S | Cancelamento |
+
+**Único:** `(company_id, carrier_id, invoice_number, series)` — evita lançar a
+mesma fatura duas vezes. **Índices:** `(company_id, status)`,
+`(company_id, due_date)`.
+
+---
+
+## Tabela: `carrier_invoice_items`
+
+Itens da fatura, um por contrato coberto.
+
+| Coluna | Tipo | Null | Descrição |
+|--------|------|------|-----------|
+| `id` | UUID | N | Chave primária |
+| `carrier_invoice_id` | UUID | N | FK → `carrier_invoices.id` (cascade) |
+| `contract_id` | UUID | N | FK → `contracts.id` |
+| `nf_number` | VARCHAR(20) | N | NF do contrato (snapshot) |
+| `cte_number` | VARCHAR | S | CT-e (snapshot/editável) |
+| `calculated_value` | DECIMAL(12,2) | N | Valor contratado (`contract.final_value` no momento) |
+| `charged_value` | DECIMAL(12,2) | N | Valor cobrado pela transportadora |
+| `approved_value` | DECIMAL(12,2) | N | Valor aprovado na conferência |
+| `notes` | TEXT | S | Observação do item |
+
+**Único:** `(carrier_invoice_id, contract_id)`.
+
+---
+
+## Tabela: `carrier_invoice_payments`
+
+Pagamentos (totais ou parciais) de uma fatura.
+
+| Coluna | Tipo | Null | Descrição |
+|--------|------|------|-----------|
+| `id` | UUID | N | Chave primária |
+| `carrier_invoice_id` | UUID | N | FK → `carrier_invoices.id` (cascade) |
+| `paid_at` | DATE | N | Data do pagamento |
+| `amount` | DECIMAL(12,2) | N | Valor pago |
+| `method` | VARCHAR(30) | N | Forma de pagamento |
+| `reference` | VARCHAR(100) | S | Referência/comprovante |
+| `notes` | TEXT | S | Observação |
+| `created_by` | UUID | S | FK → `users.id` (null on delete) |
+
+**Índice:** `(carrier_invoice_id, paid_at)`.
 
 ---
 

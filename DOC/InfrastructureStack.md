@@ -63,7 +63,7 @@ flowchart TB
 | Serviço | Imagem | Porta host | Porta container | Descrição |
 |---------|--------|-----------|----------------|-----------|
 | `postgres` | `postgres:18-alpine` | `127.0.0.1:5432` | 5432 | Banco de dados (volume `postgres-data`) — porta só na interface local |
-| `backend` | `./backend` (PHP 8.4 Alpine) | — | 8000 | nginx + php-fpm |
+| `backend` | `./backend` (PHP 8.4 Alpine) | — | 8000 | nginx + php-fpm; volume `backend-storage` em `/app/storage/app` (anexos de faturas) |
 | `worker` | `./backend` | — | — | Fila: cotação nas APIs, sincronismo de rastreio, resposta da IA no chat e webhooks da empresa |
 | `frontend` | `.` (Bun Alpine) | `${FRONTEND_BIND:-0.0.0.0}:3000` | 3000 | SSR de produção + proxy de `/api/*`; em VPS use `FRONTEND_BIND=127.0.0.1` atrás do proxy TLS |
 | `test` | `./backend` (target `dev`) | — | — | Só sob `--profile test`; não sobe com `up -d` |
@@ -119,12 +119,17 @@ além do healthcheck do compose.
 
 ```yaml
 volumes:
-  postgres-data:   # Montado em /var/lib/postgresql
+  postgres-data:     # Montado em /var/lib/postgresql
+  backend-storage:   # Montado em /app/storage/app (anexos de faturas)
 ```
 
 A partir da imagem 18 o volume é `/var/lib/postgresql`, não mais
 `/var/lib/postgresql/data`: o `PGDATA` fica num subdiretório por versão, o que
 facilita o `pg_upgrade`.
+
+O `backend-storage` guarda os anexos das faturas (PDF/XML/imagem). O
+`pg_dump` do PostgreSQL **não** inclui esses arquivos; copie o volume à parte
+no backup.
 
 O `postgres-init/` é montado em `/docker-entrypoint-initdb.d` (somente
 leitura). O `01-banco-de-testes.sql` roda só na primeira inicialização do

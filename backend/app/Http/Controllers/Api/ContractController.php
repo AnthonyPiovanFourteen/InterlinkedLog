@@ -34,6 +34,7 @@ class ContractController extends Controller
 
         $data = array_map(fn (Contract $c) => [
             'id' => $c->id, 'nf_number' => $c->nfNumber,
+            'carrier_id' => $c->carrierId,
             'carrier_name' => $c->carrierName,
             'final_value' => $c->finalValue, 'status' => $c->status,
             'document_number' => $c->documentNumber,
@@ -74,6 +75,7 @@ class ContractController extends Controller
             'data' => [
                 'id' => $contract->id,
                 'nf_number' => $contract->nfNumber,
+                'carrier_id' => $contract->carrierId,
                 'carrier_name' => $contract->carrierName,
                 'final_value' => $contract->finalValue,
                 'status' => $contract->status,
@@ -94,6 +96,7 @@ class ContractController extends Controller
         return response()->json([
             'data' => [
                 'id' => $contract->id, 'nf_number' => $contract->nfNumber,
+                'carrier_id' => $contract->carrierId,
                 'carrier_name' => $contract->carrierName,
                 'origin_city' => $contract->originCity,
                 'destination_city' => $contract->destinationCity,

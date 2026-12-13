@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Domain\Repositories\AuditLogRepository;
 use App\Domain\Repositories\CarrierCredentialRepository;
+use App\Domain\Repositories\CarrierInvoiceRepository;
 use App\Domain\Repositories\CarrierRepository;
 use App\Domain\Repositories\CompanyRepository;
 use App\Domain\Repositories\ContractRepository;
@@ -39,6 +40,7 @@ use App\Infrastructure\Integrations\HttpCompanyWebhook;
 use App\Infrastructure\Integrations\OutboundUrlGuard;
 use App\Infrastructure\Repositories\Eloquent\EloquentAuditLogRepository;
 use App\Infrastructure\Repositories\Eloquent\EloquentCarrierCredentialRepository;
+use App\Infrastructure\Repositories\Eloquent\EloquentCarrierInvoiceRepository;
 use App\Infrastructure\Repositories\Eloquent\EloquentCarrierRepository;
 use App\Infrastructure\Repositories\Eloquent\EloquentCompanyRepository;
 use App\Infrastructure\Repositories\Eloquent\EloquentContractRepository;
@@ -80,6 +82,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(CompanyRepository::class, EloquentCompanyRepository::class);
         $this->app->singleton(CarrierRepository::class, EloquentCarrierRepository::class);
         $this->app->singleton(CarrierCredentialRepository::class, EloquentCarrierCredentialRepository::class);
+        $this->app->singleton(CarrierInvoiceRepository::class, EloquentCarrierInvoiceRepository::class);
         $this->app->singleton(FreightTableRepository::class, EloquentFreightTableRepository::class);
         $this->app->singleton(QuotationRepository::class, EloquentQuotationRepository::class);
         $this->app->singleton(QuotationGatewayAttemptRepository::class, EloquentQuotationGatewayAttemptRepository::class);

@@ -57,7 +57,7 @@ TLS, o token Bearer do `localStorage` trafega em claro.
 ## Subir do zero
 
 ```bash
-docker compose down -v          # destrói o volume postgres-data (APAGA o banco)
+docker compose down -v          # APAGA postgres-data e backend-storage (banco + anexos)
 docker compose up --build -d    # PostgreSQL -> backend (aguarda healthcheck) -> worker, frontend
 ```
 
@@ -81,6 +81,13 @@ truncado) e só então renomeado para `.dump`. Se algo falha no meio — contain
 parado, disco cheio —, o script sai com erro e apaga o `.partial`: não sobra
 arquivo com cara de backup. Com `set -euo pipefail`, o código de saída diferente
 de zero é o sinal para o monitoramento do cron.
+
+Os anexos das faturas ficam no volume `backend-storage`
+(`/app/storage/app`) e **não** entram no `pg_dump`. Inclua a cópia do volume no
+mesmo agendamento, por exemplo com `docker run --rm -v
+interlinkedlog_backend-storage:/data -v "$PWD/backups:/backup" alpine tar czf
+/backup/anexos-$(date +%Y%m%d).tar.gz -C /data .` (ajuste o nome do volume ao
+projeto do compose).
 
 ### Agendamento (cron)
 
@@ -257,7 +264,7 @@ O `interlinkedlog_test` é criado automaticamente na primeira inicialização do
 ```bash
 # PRIMÁRIO — container (sem composer install em runtime; imagem com dev deps)
 docker compose up -d
-docker compose run --rm test            # roda os 299 testes contra interlinkedlog_test
+docker compose run --rm test            # roda os 310 testes contra interlinkedlog_test
 
 # Local — exige PHP com pdo_pgsql no host e o PostgreSQL do compose de pé
 # (porta 127.0.0.1:5432). Na dúvida, use o container acima.

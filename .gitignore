@@ -100,6 +100,9 @@ package-lock.json
 composer.phar
 backend/test-api.sh
 
+# Manuais externos de referencia usados como inspiracao (nao versionar).
+/API - *.pdf
+
 # Material de trabalho: analise, planos, prompts e roteiros usados durante a
 # implementacao. Ficam na maquina, nao no repositorio — o que e documentacao
 # do sistema esta nos demais arquivos de DOC/.
