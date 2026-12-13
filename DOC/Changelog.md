@@ -28,8 +28,8 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
   de outra empresa → 404.
 - Tela de configuração mostra URL, token e exemplo de payload.
 - 10 novos testes de token, idempotência (inclusive id estável), status
-  monotônico, notificação, 401/422,
-  404, regeneração e permissão; suíte em **337** testes.
+  monotônico, notificação, 401/422, 404, regeneração e permissão; suíte em
+  **337** testes.
 
 ---
 

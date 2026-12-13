@@ -155,6 +155,7 @@ Controller
 | Limite | Valor | Chave | Onde |
 |---|---|---|---|
 | `login` | 5/min | IP | `AppServiceProvider` |
+| `tracking/webhook` (entrada) | 120/min | IP | `routes/api.php` (`throttle:120,1`) |
 | `api` (grupo autenticado) | 60/min **e** 600/min | token de sessão / IP | `AppServiceProvider` |
 | Mensagens do chat | 12/min | usuário | `SupportController::send` |
 | Testar IA | 5/min | empresa | `SupportSettingsController::testAssistant` |
@@ -302,6 +303,7 @@ se o usuário clicar em **Nova conversa** entre a leitura e a gravação.
 |---|---|---|
 | `LLM_API_KEY` | Ambiente do compose (backend e worker) | Nunca em resposta: `GET /support/settings` e o Testar IA devolvem só motor, provedor e modelo. Sai do servidor apenas no `Authorization` da chamada ao provedor |
 | `webhook_secret` (`whsec_...`) | `companies`, criptografado com `APP_KEY` | Inteiro só na resposta que o gerou; depois, prefixo, e só para Admin |
+| token do webhook de entrada | `tracking_webhook_tokens.token_hash` (SHA-256) | Inteiro só na resposta que o gerou; o banco guarda apenas o hash. Gerar outro invalida o anterior |
 | `webhook_url` | `companies` | Só para Admin |
 
 Trocar o `APP_KEY` torna o `webhook_secret` ilegível, como as credenciais de
@@ -315,6 +317,26 @@ URL é cadastrada só por Admin. O evento só sai **depois do commit** — o sis
 da empresa nunca é avisado de uma contratação desfeita. Falha no envio, mesmo
 inesperada, fica no log e é retentada; nunca derruba a operação que gerou o
 evento.
+
+### Webhook de entrada (transportadora/ERP)
+
+No sentido inverso, a transportadora ou o ERP da empresa empurra ocorrências
+para `POST /api/v1/tracking/webhook`. O endpoint é público, mas exige o
+cabeçalho `X-Webhook-Token`:
+
+- o token é gerado por um Admin em **Atendimento → Configuração**, tem 64
+  caracteres e é guardado só como SHA-256; a resposta da geração é a única vez
+  em que ele aparece inteiro. Gerar outro invalida o anterior;
+- o token resolve o `company_id` **antes** de qualquer consulta. A contratação
+  é buscada por `contract_id`, `document_number`, `nf_number` ou `cte_number`
+  restrita a essa empresa; contratação de outra empresa responde **404**;
+- o payload aceita até 50 eventos, cada um com `external_id` obrigatório. O
+  `external_id` é idempotente: o reenvio não duplica nem troca o `id` do
+  evento;
+- o status só avança (evento atrasado não regride a etapa) e contrato
+  cancelado é terminal;
+- o limite é de **120 requisições por minuto por IP**; token ausente ou
+  inválido → **401**, payload inválido → **422**.
 
 ### SSRF no webhook de saída
 
@@ -365,6 +387,8 @@ sai do servidor.
 | E-mail único sem diferenciar caixa | ✅ | Índice `users_email_lower_unique` em `lower(email)` |
 | Webhook de saída assinado | ✅ | `X-InterlinkedLog-Signature` (HMAC-SHA256) — `HttpCompanyWebhook` |
 | Webhook de saída contra SSRF | ✅ | `OutboundUrlGuard` (IPs públicos, HTTPS em produção, IP fixado, sem redirecionamento) — `WebhookSsrfTest` |
+| Webhook de entrada autenticado por token | ✅ | `X-Webhook-Token` (SHA-256 por empresa, exibido uma vez) e 120/min por IP — `TrackingWebhookTest` |
+| Webhook de entrada isolado por tenant | ✅ | o token resolve o `company_id`; a contratação é buscada só nessa empresa — `TrackingWebhookTest` |
 | Segredo do webhook criptografado | ✅ | `webhook_secret` (cast do model, `APP_KEY`) |
 | Chave da IA só no servidor | ✅ | `LLM_API_KEY` no ambiente, nunca em resposta (`SupportSettingsController`) — `SupportSettingsTest` |
 | Permissões do chat no servidor | ✅ | `SupportToolbox`, com o usuário reconferido a cada ferramenta — `SupportChatTest`, `OpenAiAssistantTest` |
@@ -380,6 +404,7 @@ sai do servidor.
 | Expiração do token | 1 dia fixo (TTL do cache), sem renovação por uso | Avaliar renovação deslizante se a sessão curta incomodar |
 | HTTPS | Depende do ambiente de deploy | Obrigatório em produção |
 | Sessão única | Novo login derruba sessão anterior | Comportamento intencional |
+| Token do webhook de entrada | Sem expiração automática; a rotação é manual | Rotacionar periodicamente e ao trocar o responsável pela integração |
 | Armazenamento em localStorage | Vulnerável a XSS | Migrar para httpOnly cookies em produção |
 | Conferência do CNPJ na Receita | Com a BrasilAPI fora do ar, ou CNPJ não publicado, a alteração passa sem conferência | Revisar periodicamente CNPJs completados nesses intervalos |
 | Prompt injection no chat | Mitigado: permissões no servidor, não no prompt; contratação só em duas etapas, conferidas no servidor | Revisar a `SupportToolbox` a cada ferramenta nova |

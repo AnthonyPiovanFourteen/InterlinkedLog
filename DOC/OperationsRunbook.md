@@ -344,6 +344,42 @@ docker compose exec backend php artisan tracking:sync
 docker compose exec backend php artisan tracking:alerts
 ```
 
+### Webhook de entrada (transportadora/ERP)
+
+Além de buscar o rastreio nas transportadoras integradas, o InterlinkedLog
+recebe eventos por webhook. O admin gera o token em **Atendimento →
+Configuração → Webhook de entrada (rastreio)**; ele aparece uma vez e fica
+guardado como hash. Gerar outro invalida o anterior.
+
+```bash
+curl -X POST https://interlinkedlog.com.br/api/v1/tracking/webhook \
+  -H "X-Webhook-Token: <token>" \
+  -H "Content-Type: application/json" \
+  --data '{
+    "contract_id": "<uuid>",
+    "events": [{
+      "title": "Entregue",
+      "date": "2026-12-13",
+      "time": "10:30",
+      "observation": "opcional",
+      "external_id": "evt-1"
+    }]
+  }'
+```
+
+- A contratação pode ser localizada por `contract_id`, `document_number`,
+  `nf_number` ou `cte_number`.
+- `external_id` é obrigatório e idempotente: o reenvio não duplica nem troca o
+  `id` do evento.
+- O status só avança (evento atrasado não regride) e contrato cancelado é
+  terminal.
+- `401` token ausente/inválido; `404` contratação inexistente ou de outra
+  empresa; `422` payload inválido; `429` acima de 120 requisições por minuto
+  por IP.
+- O recebimento é síncrono (não passa pelo `worker`), mas grava evento e
+  notificação no PostgreSQL. Não é preciso reiniciar nada depois de gerar o
+  token.
+
 ---
 
 ## Verificação do fluxo de transportadoras

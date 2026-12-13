@@ -17,7 +17,7 @@ custo-benefício, com referência do que já foi pago em rota parecida. Gera o
 documento de coleta em PDF e acompanha a carga. Dentro da plataforma, um chat
 com IA rastreia, cota e contrata conversando, com os dados da empresa de quem
 está logado; empresas com sistema próprio (ERP/CRM) recebem os eventos do frete
-por webhook.
+por webhook e podem devolver ocorrências de rastreio pelo webhook de entrada.
 
 ## Stack
 
@@ -32,6 +32,7 @@ por webhook.
 | Financeiro | Faturas de frete (contas a pagar): vínculo com contratos, aprovação, pagamento total/parcial e anexos |
 | Documentos fiscais | Recebimento de NF-e/CT-e em XML, armazenamento, consulta e vínculo ao contrato — sem emissão |
 | Rastreio e alertas | POD/comprovante de entrega, notificações in-app e alerta de atraso |
+| Webhook de entrada | Recebimento de eventos de rastreio da transportadora/ERP, com token por empresa e idempotência |
 | Agendamento | `php artisan schedule:work` no serviço `scheduler` (sync de rastreio e alertas) |
 | Empacotamento | Docker Compose (postgres + backend + worker + scheduler + frontend) |
 | Qualidade | PHPUnit, Vitest, PHPStan 5 + PHPat, Pint, ESLint, hadolint, CI com 6 jobs |
@@ -219,9 +220,11 @@ fica no volume `backend-storage`.
 **Webhook de entrada:** em **Atendimento → Configuração** o admin gera um token
 por empresa. A transportadora/ERP envia `POST /api/v1/tracking/webhook` com o
 cabeçalho `X-Webhook-Token` e uma lista de eventos; o `external_id` evita
-duplicidade. O evento atualiza o status, cria notificação e aparece no
-rastreamento. O token é guardado como hash e só aparece uma vez; gerar outro
-invalida o anterior.
+duplicidade (o reenvio não troca o id do evento). O evento atualiza o status,
+cria notificação e aparece no rastreamento. O status só avança: evento atrasado
+não regride a etapa e contrato cancelado é terminal. O token é guardado como
+hash e só aparece uma vez; gerar outro invalida o anterior. O endpoint é
+público, limitado a 120 requisições por minuto por IP.
 
 **Notificações:** o sino no cabeçalho mostra as notificações da empresa
 (entrega concluída, ocorrência, comprovante e atraso), com contador de não lidas

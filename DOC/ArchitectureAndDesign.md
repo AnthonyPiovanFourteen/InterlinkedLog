@@ -59,12 +59,14 @@ flowchart TB
     postgres[("PostgreSQL 18<br/><i>Cotações, contratos, rastreamento, auditoria, atendimento</i>")]
     llm["Provedor de IA<br/><i>OpenRouter ou Google AI Studio<br/>(API no formato da OpenAI)</i>"]
     erp["ERP/CRM da empresa<br/><i>empresas com sistema próprio</i>"]
+    transportadora["Transportadora/ERP<br/><i>webhook de entrada de rastreio</i>"]
     brasilapi["BrasilAPI<br/><i>dados públicos de CNPJ</i>"]
 
     usuario -->|"Cotações, contratos, rastreamento, chat"| interlinked
     admin -->|"Transportadoras, tabelas, usuários, auditoria, conversas"| interlinked
     interlinked -->|"Chat com function calling (opcional)"| llm
     interlinked -->|"Webhook assinado: contrato, rastreio"| erp
+    transportadora -->|"Eventos de rastreio (X-Webhook-Token)"| interlinked
     interlinked -->|"Consulta de CNPJ"| brasilapi
     interlinked -->|"Leitura e escrita"| postgres
 
@@ -73,7 +75,7 @@ flowchart TB
     classDef ext fill:#2f6f4f,stroke:#1d4731,color:#fff;
     class usuario,admin person;
     class interlinked system;
-    class postgres,llm,erp,brasilapi ext;
+    class postgres,llm,erp,transportadora,brasilapi ext;
 ```
 
 > APIs das transportadoras e ViaCEP ficam fora do diagrama para não poluí-lo;
@@ -237,6 +239,11 @@ usuário vêm do token), e o `company_id` vai no payload do
 `AnswerChatMessageJob`, que entra com `TenantContext::runAs()`. A
 `support_ai_turns` não tem `company_id` nem escopo — só é lida a partir da
 conversa, que já é do tenant.
+
+O webhook de entrada é o caso simétrico: a rota é pública, mas o
+`X-Webhook-Token` é resolvido para a empresa **antes** de qualquer consulta e a
+contratação é buscada restrita a esse `company_id`. A gravação do evento e da
+notificação roda em `TenantContext::runAs()`, como no worker.
 
 ---
 

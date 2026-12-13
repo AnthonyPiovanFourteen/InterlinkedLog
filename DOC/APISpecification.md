@@ -2,9 +2,11 @@
 
 ## Autenticação de endpoints
 
-Todos os endpoints (exceto `POST /login`) exigem o header
-`Authorization: Bearer {token}`. O token é um UUID de 64 caracteres hexadecimais gerado
-no login e armazenado em `localStorage` pelo frontend.
+Todos os endpoints (exceto `POST /login` e `POST /tracking/webhook`) exigem o
+header `Authorization: Bearer {token}`. O webhook de entrada usa o token próprio
+da empresa no header `X-Webhook-Token`. O token de sessão é um UUID de 64
+caracteres hexadecimais gerado no login e armazenado em `localStorage` pelo
+frontend.
 
 Base URL: `/api/v1`
 
@@ -13,6 +15,7 @@ Base URL: `/api/v1`
 | Limite | Valor | Por |
 |---|---|---|
 | `POST /login` (`throttle:login`) | 5/min | IP |
+| `POST /tracking/webhook` (`throttle:120,1`) | 120/min | IP |
 | Grupo autenticado (`throttle:api`) | 60/min **e** 600/min | token de sessão / IP |
 | `POST /support/chat` | 12 mensagens/min | usuário (no controller) |
 | `POST /support/settings/ai-test` | 5/min | empresa (no controller) |
@@ -766,7 +769,8 @@ idempotente (o reenvio não duplica nem troca o id do evento). O evento entra
 com origem `api`, atualiza o status da contratação, cria notificação e aparece
 no rastreamento. O status só avança: evento atrasado não regride a etapa e
 contrato cancelado não muda. Token inválido → `401`; contratação de outra
-empresa → `404`.
+empresa → `404`; payload inválido → `422`; acima de 120 requisições por minuto
+por IP → `429`.
 
 > **Automático e manual não se misturam.** O modo é definido na contratação e
 > não muda: `automatico` quando a transportadora tem API com credencial ativa,

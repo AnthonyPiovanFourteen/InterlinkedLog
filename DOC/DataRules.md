@@ -183,6 +183,8 @@ erDiagram
         date date
         string time
         string observation
+        string origin
+        string external_id
     }
 ```
 
@@ -584,8 +586,9 @@ Eventos de rastreamento vinculados a contratos.
 | `origin` | VARCHAR(20) | N | `manual` ou `api` |
 | `external_id` | VARCHAR | S | Identificador do evento na transportadora |
 
-**Único:** `(contract_id, external_id)` — é o que permite ao sincronismo rodar
-quantas vezes for sem duplicar evento.
+**Único:** `(contract_id, external_id)` — é o que permite ao sincronismo e ao
+webhook rodar quantas vezes for sem duplicar evento. O reenvio atualiza os
+dados do evento e **preserva o `id`**.
 
 ---
 
@@ -944,6 +947,16 @@ Migrations de `2026-12-01` (PostgreSQL, cadastro único, atendimento):
 | `postgres_text_matching` | Extensão `unaccent`, função `immutable_unaccent`, índice da rota por cidade normalizada, e-mail único em `lower(email)`. Só em PostgreSQL. Se a extensão já existe em outro schema (o Supabase usa `extensions`), a função aponta para ele |
 | `create_carrier_registry` | `carriers.legal_name`, `carriers.name_key` e `carriers.legacy_cnpj`; FKs de `freight_tables`, `quotation_results`, `contracts` e `carrier_credentials` para `carriers` passam de `CASCADE` a `RESTRICT`; move CNPJ inválido para `legacy_cnpj` e unifica as duplicatas existentes; índices únicos de raiz de CNPJ e de nome sem CNPJ |
 | `create_customer_support` | `companies.webhook_url` e `companies.webhook_secret`; tabelas `support_conversations`, `support_messages` e `support_ai_turns` |
+
+Migrations de `2026-12-13` (faturas, cotação completa, documentos fiscais, POD/notificações e webhook de entrada):
+
+| Migration | O que faz |
+|-----------|-----------|
+| `2026_12_13_000001_create_carrier_invoices` | `carrier_invoices`, `carrier_invoice_items` e `carrier_invoice_payments` (contas a pagar) |
+| `2026_12_13_000002_expand_quotations_for_full_quote` | Itens da cotação (`quotation_items`), endereços e campos da cotação completa |
+| `2026_12_13_000003_create_fiscal_documents` | `fiscal_documents` (XML de NF-e/CT-e recebido e vínculo ao contrato) |
+| `2026_12_13_000004_add_pod_and_notifications` | `contracts.pod_path`/`pod_name`/`pod_uploaded_at` e `app_notifications` |
+| `2026_12_13_000005_create_tracking_webhook_tokens` | `tracking_webhook_tokens` (token de entrada de rastreio por empresa) |
 
 ### Comandos
 
