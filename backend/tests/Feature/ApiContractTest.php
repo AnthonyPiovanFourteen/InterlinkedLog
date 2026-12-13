@@ -63,6 +63,7 @@ class ApiContractTest extends ApiTestCase
         // declará-la conscientemente como pública.
         $public = [
             'POST api/v1/login',
+            'POST api/v1/tracking/webhook', // autenticado por X-Webhook-Token
             'GET up',
             'GET storage/{path}', // assets públicos (storage:link) — responde 403/404 sem token
         ];

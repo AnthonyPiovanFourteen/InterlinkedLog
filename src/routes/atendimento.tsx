@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Copy, Headset, Sparkles, Webhook } from "lucide-react";
+import { Bot, Copy, Headset, KeyRound, Sparkles, Webhook } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -220,6 +220,7 @@ function Configuration({ settings }: { settings: Settings }) {
   const queryClient = useQueryClient();
   const [webhookUrl, setWebhookUrl] = useState(settings.webhook.url ?? "");
   const [newSecret, setNewSecret] = useState<string | null>(null);
+  const [inbound, setInbound] = useState<{ token: string; url: string } | null>(null);
 
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
@@ -242,6 +243,17 @@ function Configuration({ settings }: { settings: Settings }) {
       r.ok
         ? toast.success(`Webhook respondeu ${r.status}`)
         : toast.error(r.status ? `Webhook respondeu ${r.status}` : "Sem resposta do webhook"),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const generateInbound = useMutation({
+    mutationFn: () =>
+      api
+        .post<{ data: { token: string; url: string } }>("/tracking/webhook-token")
+        .then((r) => r.data),
+    onSuccess: (data) => {
+      setInbound(data);
+      toast.success("Token de entrada gerado. Copie agora: ele não aparece de novo.");
+    },
     onError: (e: Error) => toast.error(e.message),
   });
   const testAi = useMutation({
@@ -354,6 +366,64 @@ function Configuration({ settings }: { settings: Settings }) {
               </>
             )}
           </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-border/70 shadow-none lg:col-span-2">
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <KeyRound className="h-4 w-4" /> Webhook de entrada (rastreio)
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            Para a transportadora ou o ERP empurrar ocorrências para o InterlinkedLog. O token é por
+            empresa; gerar outro invalida o anterior. Use sempre HTTPS.
+          </p>
+          <Button
+            variant="outline"
+            onClick={() => generateInbound.mutate()}
+            disabled={generateInbound.isPending}
+          >
+            {generateInbound.isPending ? "Gerando..." : "Gerar token de entrada"}
+          </Button>
+          {inbound ? (
+            <>
+              <div className="space-y-1.5">
+                <Label>URL de recebimento</Label>
+                <CopyField value={inbound.url} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Token (guarde agora: não aparece de novo)</Label>
+                <CopyField value={inbound.token} />
+              </div>
+            </>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              A URL é <code>/api/v1/tracking/webhook</code>; o token vai no cabeçalho{" "}
+              <code>X-Webhook-Token</code>.
+            </p>
+          )}
+          <pre className="overflow-x-auto rounded-md bg-muted/40 p-3 text-[10px] leading-relaxed">
+            {`POST /api/v1/tracking/webhook
+X-Webhook-Token: <token>
+
+{
+  "contract_id": "uuid",
+  "events": [{
+    "title": "Entregue",
+    "date": "2026-12-13",
+    "time": "10:30",
+    "observation": "opcional",
+    "external_id": "evt-1"
+  }]
+}`}
+          </pre>
+          <p className="text-muted-foreground text-xs">
+            O <code>external_id</code> evita duplicar o evento. Também é possível localizar a
+            contratação por <code>document_number</code>, <code>nf_number</code> ou{" "}
+            <code>cte_number</code>.
+          </p>
         </CardContent>
       </Card>
     </div>

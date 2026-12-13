@@ -19,28 +19,35 @@ class EloquentTrackingEventRepository implements TrackingEventRepository
 
     public function save(TrackingEventEntity $event): void
     {
-        $id = $event->id ?? Str::orderedUuid()->toString();
-
         // Evento vindo da API é identificado pela chave da transportadora, não
-        // pelo nosso id: assim o sincronismo pode rodar quantas vezes quiser.
-        $key = $event->externalId !== null
-            ? ['contract_id' => $event->contractId, 'external_id' => $event->externalId]
-            : ['id' => $id];
-
-        TrackingEvent::updateOrCreate(
-            $key,
-            [
-                'id' => $id,
+        // pelo nosso id: assim o sincronismo pode rodar quantas vezes quiser
+        // sem duplicar nem trocar o id que o frontend já conhece.
+        $model = $event->externalId !== null
+            ? TrackingEvent::firstOrNew([
                 'contract_id' => $event->contractId,
-                'title' => $event->title,
-                'date' => $event->date,
-                'time' => $event->time,
-                'observation' => $event->observation,
-                'origin' => $event->origin,
                 'external_id' => $event->externalId,
-                'created_at' => $event->createdAt ?: now(),
-            ]
-        );
+            ])
+            : TrackingEvent::find($event->id);
+
+        if (! $model) {
+            $model = new TrackingEvent;
+        }
+
+        if (! $model->exists) {
+            $model->id = $model->id ?: ($event->id ?? Str::orderedUuid()->toString());
+            $model->contract_id = $event->contractId;
+            $model->external_id = $event->externalId;
+        }
+
+        $model->fill([
+            'title' => $event->title,
+            'date' => $event->date,
+            'time' => $event->time,
+            'observation' => $event->observation,
+            'origin' => $event->origin,
+        ]);
+
+        $model->save();
     }
 
     private function toEntity(TrackingEvent $model): TrackingEventEntity

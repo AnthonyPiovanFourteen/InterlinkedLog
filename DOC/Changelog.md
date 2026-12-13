@@ -10,6 +10,29 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Webhook de entrada de rastreio (Fase 4.2)
+
+*2026-12-13*
+
+- **Token por empresa** para a transportadora/ERP empurrar ocorrências:
+  gerado em Atendimento → Configuração, guardado como SHA-256, exibido uma
+  única vez; regenerar invalida o anterior.
+- Endpoint público `POST /api/v1/tracking/webhook` com `X-Webhook-Token`.
+  Identifica a contratação por `contract_id`, `document_number`, `nf_number`
+  ou `cte_number`.
+- Eventos com `external_id` são **idempotentes**; entram com origem `api`,
+  atualizam o status, criam notificação e aparecem no rastreamento. O status
+  só avança (evento atrasado não regride a etapa) e contrato cancelado é
+  terminal.
+- Payload aceita até 50 eventos por chamada; token inválido → 401; contratação
+  de outra empresa → 404.
+- Tela de configuração mostra URL, token e exemplo de payload.
+- 10 novos testes de token, idempotência (inclusive id estável), status
+  monotônico, notificação, 401/422,
+  404, regeneração e permissão; suíte em **337** testes.
+
+---
+
 ## Rastreio e notificações (Fase 4.1)
 
 *2026-12-13*

@@ -17,6 +17,7 @@ use App\Domain\Repositories\SupportConversationRepository;
 use App\Domain\Repositories\SupportSettingsRepository;
 use App\Domain\Repositories\SystemLogRepository;
 use App\Domain\Repositories\TrackingEventRepository;
+use App\Domain\Repositories\TrackingWebhookTokenRepository;
 use App\Domain\Repositories\UserRepository;
 use App\Domain\Services\AssistantDiagnostics;
 use App\Domain\Services\AuthService;
@@ -55,6 +56,7 @@ use App\Infrastructure\Repositories\Eloquent\EloquentSupportConversationReposito
 use App\Infrastructure\Repositories\Eloquent\EloquentSupportSettingsRepository;
 use App\Infrastructure\Repositories\Eloquent\EloquentSystemLogRepository;
 use App\Infrastructure\Repositories\Eloquent\EloquentTrackingEventRepository;
+use App\Infrastructure\Repositories\Eloquent\EloquentTrackingWebhookTokenRepository;
 use App\Infrastructure\Repositories\Eloquent\EloquentUserRepository;
 use App\Infrastructure\Services\BrasilApiCnpjLookupService;
 use App\Infrastructure\Services\ContractFreightBenchmark;
@@ -93,6 +95,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(QuotationGatewayAttemptRepository::class, EloquentQuotationGatewayAttemptRepository::class);
         $this->app->singleton(ContractRepository::class, EloquentContractRepository::class);
         $this->app->singleton(TrackingEventRepository::class, EloquentTrackingEventRepository::class);
+        $this->app->singleton(TrackingWebhookTokenRepository::class, EloquentTrackingWebhookTokenRepository::class);
         $this->app->singleton(AuditLogRepository::class, EloquentAuditLogRepository::class);
         $this->app->singleton(AppNotificationRepository::class, EloquentAppNotificationRepository::class);
         $this->app->singleton(SystemLogRepository::class, EloquentSystemLogRepository::class);

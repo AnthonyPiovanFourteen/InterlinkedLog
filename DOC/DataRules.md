@@ -32,6 +32,7 @@ erDiagram
     contracts ||--o{ fiscal_documents : "contract_id"
     companies ||--o{ app_notifications : "company_id"
     contracts ||--o{ app_notifications : "contract_id"
+    companies ||--o| tracking_webhook_tokens : "company_id"
     companies ||--o{ carrier_credentials : "company_id"
     carriers ||--o{ carrier_credentials : "carrier_id"
     quotations ||--o{ quotation_gateway_attempts : "quotation_id"
@@ -714,6 +715,24 @@ São globais para a empresa; o `read_at` marca a leitura.
 
 O comando `tracking:alerts` cria no máximo uma notificação `ATRASO` por contrato
 a cada 24h; a data prevista é `created_at + deadline`.
+
+---
+
+## Tabela: `tracking_webhook_tokens`
+
+Token do webhook de entrada de rastreio, um por empresa.
+
+| Coluna | Tipo | Null | Descrição |
+|--------|------|------|-----------|
+| `id` | UUID | N | Chave primária |
+| `company_id` | UUID | N | FK → `companies.id` (cascade); único |
+| `token_hash` | VARCHAR(64) | N | SHA-256 do token; o token puro nunca é gravado |
+| `last_used_at` | TIMESTAMP | S | Último uso |
+| `created_at` / `updated_at` | TIMESTAMP | N | Auditoria |
+
+O token puro só aparece na resposta da geração/regeneração. Gerar outro
+invalida o anterior. O endpoint público é
+`POST /api/v1/tracking/webhook` com `X-Webhook-Token`.
 
 ---
 

@@ -732,6 +732,41 @@ contrato a cada 24h).
 | PATCH | `/tracking/{contractId}/events/{eventId}` | Registra observação — vale nos dois modos |
 | POST | `/tracking/{contractId}/pod` | Anexa comprovante de entrega (PDF/JPG/PNG, 10 MB) |
 | GET | `/tracking/{contractId}/pod` | Baixa o comprovante |
+| POST | `/tracking/webhook-token` | Gera/regenera o token de entrada (Admin) |
+
+### Webhook de entrada (transportadora/ERP)
+
+Endpoint **público**, autenticado pelo cabeçalho `X-Webhook-Token` (token por
+empresa, guardado como hash e exibido uma única vez):
+
+```http
+POST /api/v1/tracking/webhook
+X-Webhook-Token: <token>
+Content-Type: application/json
+
+{
+  "contract_id": "uuid | opcional",
+  "document_number": "SC-... | opcional",
+  "nf_number": "123 | opcional",
+  "cte_number": "CTE-... | opcional",
+  "events": [
+    {
+      "title": "Entregue",
+      "date": "2026-12-13",
+      "time": "10:30",
+      "observation": "opcional",
+      "external_id": "evt-1"
+    }
+  ]
+}
+```
+
+Informe `contract_id` ou um dos identificadores. `external_id` é obrigatório e
+idempotente (o reenvio não duplica nem troca o id do evento). O evento entra
+com origem `api`, atualiza o status da contratação, cria notificação e aparece
+no rastreamento. O status só avança: evento atrasado não regride a etapa e
+contrato cancelado não muda. Token inválido → `401`; contratação de outra
+empresa → `404`.
 
 > **Automático e manual não se misturam.** O modo é definido na contratação e
 > não muda: `automatico` quando a transportadora tem API com credencial ativa,
@@ -1025,6 +1060,8 @@ no log e retentada como as demais.
 | `/fiscal-documents` | FiscalDocumentController | 5 | Requer token (leitura: empresa; upload/vínculo: Admin) |
 | `/notifications` | NotificationController | 4 | Requer token |
 | `/tracking` | TrackingController | 5 | Requer token |
+| `/tracking/webhook` | TrackingWebhookController | 1 | Público (`X-Webhook-Token`) |
+| `/tracking/webhook-token` | TrackingWebhookController | 1 | Requer token (Admin) |
 | `/reports` | ReportController | 2 | Requer token |
 | `/audit-logs` | AuditLogController | 2 | Requer token |
 | `/system-logs` | SystemLogController | 2 | Requer token |

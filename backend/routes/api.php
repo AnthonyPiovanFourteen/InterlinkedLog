@@ -16,12 +16,18 @@ use App\Http\Controllers\Api\SupportController;
 use App\Http\Controllers\Api\SupportSettingsController;
 use App\Http\Controllers\Api\SystemLogController;
 use App\Http\Controllers\Api\TrackingController;
+use App\Http\Controllers\Api\TrackingWebhookController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
 
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:login');
+
+    // Público, autenticado por X-Webhook-Token (hash por empresa). O token é
+    // gerado por um admin e só aparece uma vez.
+    Route::post('tracking/webhook', [TrackingWebhookController::class, 'receive'])
+        ->middleware('throttle:120,1');
 
     Route::middleware(['auth.token', 'tenant', 'throttle:api'])->group(function () {
         Route::post('logout', [AuthController::class, 'logout']);
@@ -85,6 +91,7 @@ Route::prefix('v1')->group(function () {
         Route::patch('tracking/{contractId}/events/{eventId}', [TrackingController::class, 'annotate']);
         Route::post('tracking/{contractId}/pod', [TrackingController::class, 'uploadPod']);
         Route::get('tracking/{contractId}/pod', [TrackingController::class, 'downloadPod']);
+        Route::post('tracking/webhook-token', [TrackingWebhookController::class, 'generateToken']);
 
         Route::get('reports/dashboard', [ReportController::class, 'dashboard']);
         Route::get('reports/detailed', [ReportController::class, 'detailed']);

@@ -216,6 +216,13 @@ até 10 MB. Ao anexar, a contratação vira `Entregue`, um evento `Entregue` é
 criado (se ainda não existir) e o comprovante pode ser baixado depois. O arquivo
 fica no volume `backend-storage`.
 
+**Webhook de entrada:** em **Atendimento → Configuração** o admin gera um token
+por empresa. A transportadora/ERP envia `POST /api/v1/tracking/webhook` com o
+cabeçalho `X-Webhook-Token` e uma lista de eventos; o `external_id` evita
+duplicidade. O evento atualiza o status, cria notificação e aparece no
+rastreamento. O token é guardado como hash e só aparece uma vez; gerar outro
+invalida o anterior.
+
 **Notificações:** o sino no cabeçalho mostra as notificações da empresa
 (entrega concluída, ocorrência, comprovante e atraso), com contador de não lidas
 e ação de marcar todas. O comando `php artisan tracking:alerts`, agendado a cada
@@ -630,7 +637,7 @@ docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_t
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
 
-A suíte tem **327 testes** (unitário, feature, arquitetura), todos rodando em
+A suíte tem **337 testes** (unitário, feature, arquitetura), todos rodando em
 PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
 `postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
 `postgres-data` é inicializado. Se ele faltar, crie à mão:

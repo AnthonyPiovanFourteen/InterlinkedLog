@@ -35,6 +35,31 @@ class EloquentContractRepository implements ContractRepository
             ->all();
     }
 
+    public function findForCompanyByIdentifiers(string $companyId, array $filters): ?ContractEntity
+    {
+        $query = Contract::withoutGlobalScopes()->where('company_id', $companyId);
+
+        if (! empty($filters['contract_id'])) {
+            $query->whereKey($filters['contract_id']);
+        } else {
+            $query->where(function ($q) use ($filters) {
+                if (! empty($filters['document_number'])) {
+                    $q->orWhere('document_number', $filters['document_number']);
+                }
+                if (! empty($filters['nf_number'])) {
+                    $q->orWhere('nf_number', $filters['nf_number']);
+                }
+                if (! empty($filters['cte_number'])) {
+                    $q->orWhere('cte_number', $filters['cte_number']);
+                }
+            });
+        }
+
+        $model = $query->first();
+
+        return $model ? $this->toEntity($model) : null;
+    }
+
     public function save(ContractEntity $contract): void
     {
         $id = $contract->id ?? Str::orderedUuid()->toString();
