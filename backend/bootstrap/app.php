@@ -1,5 +1,6 @@
 <?php
 
+use App\Console\Commands\AlertDelayedContractsCommand;
 use App\Console\Commands\CreateAdminCommand;
 use App\Console\Commands\ImportMysqlCommand;
 use App\Console\Commands\SeedCommand;
@@ -23,6 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
         SeedCommand::class,
         CreateAdminCommand::class,
         SyncTrackingCommand::class,
+        AlertDelayedContractsCommand::class,
         ImportMysqlCommand::class,
     ])
     ->withMiddleware(function (Middleware $middleware) {

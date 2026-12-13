@@ -264,7 +264,7 @@ O `interlinkedlog_test` é criado automaticamente na primeira inicialização do
 ```bash
 # PRIMÁRIO — container (sem composer install em runtime; imagem com dev deps)
 docker compose up -d
-docker compose run --rm test            # roda os 322 testes contra interlinkedlog_test
+docker compose run --rm test            # roda os 327 testes contra interlinkedlog_test
 
 # Local — exige PHP com pdo_pgsql no host e o PostgreSQL do compose de pé
 # (porta 127.0.0.1:5432). Na dúvida, use o container acima.
@@ -334,10 +334,13 @@ O `company_id` viaja no payload de cada job: o worker não tem requisição HTTP
 e é ele que estabelece o tenant via `TenantContext::runAs()`.
 
 **Rastreio automático** é agendado a cada 30 minutos
-(`Schedule::command('tracking:sync')`). Para disparar à mão:
+(`Schedule::command('tracking:sync')`). **Alertas de atraso** rodam a cada 6
+horas (`Schedule::command('tracking:alerts')`), com no máximo uma notificação
+por contrato a cada 24h. Para disparar à mão:
 
 ```bash
 docker compose exec backend php artisan tracking:sync
+docker compose exec backend php artisan tracking:alerts
 ```
 
 ---

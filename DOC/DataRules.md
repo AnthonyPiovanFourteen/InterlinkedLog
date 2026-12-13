@@ -30,6 +30,8 @@ erDiagram
     carrier_invoices ||--o{ carrier_invoice_payments : "carrier_invoice_id"
     companies ||--o{ fiscal_documents : "company_id"
     contracts ||--o{ fiscal_documents : "contract_id"
+    companies ||--o{ app_notifications : "company_id"
+    contracts ||--o{ app_notifications : "contract_id"
     companies ||--o{ carrier_credentials : "company_id"
     carriers ||--o{ carrier_credentials : "carrier_id"
     quotations ||--o{ quotation_gateway_attempts : "quotation_id"
@@ -562,6 +564,10 @@ Contratos gerados a partir de cotações aprovadas.
 > `contracts` ganhou `tracking_mode` (`automatico` | `manual`) e
 > `tracking_gateway`, definidos na contratação e imutáveis. Automático quando há
 > API com credencial ativa; manual caso contrário. Os dois não se misturam.
+>
+> Também ganhou `pod_path`, `pod_name` e `pod_uploaded_at` para o comprovante de
+> entrega (PDF/JPG/PNG no volume privado). Ao anexar o POD, o contrato vira
+> `Entregue` e um evento `Entregue` é criado se ainda não existir.
 
 
 Eventos de rastreamento vinculados a contratos.
@@ -686,6 +692,28 @@ Não há emissão fiscal.
 **Único:** `(company_id, type, access_key)` — impede importar o mesmo documento
 duas vezes. **Índices:** `(company_id, type)`, `(company_id, issued_at)`,
 `(company_id, contract_id)`.
+
+---
+
+## Tabela: `app_notifications`
+
+Notificações in-app por empresa (entrega, ocorrência, comprovante e atraso).
+São globais para a empresa; o `read_at` marca a leitura.
+
+| Coluna | Tipo | Null | Descrição |
+|--------|------|------|-----------|
+| `id` | UUID | N | Chave primária |
+| `company_id` | UUID | N | FK → `companies.id` (cascade) |
+| `contract_id` | UUID | S | FK → `contracts.id` (null on delete) |
+| `type` | VARCHAR(30) | N | `RASTREIO`, `ENTREGA`, `ATRASO`, `POD` |
+| `title` | VARCHAR | N | Título |
+| `body` | TEXT | S | Detalhe |
+| `read_at` | TIMESTAMP | S | Leitura |
+
+**Índices:** `(company_id, read_at)`, `(company_id, created_at)`.
+
+O comando `tracking:alerts` cria no máximo uma notificação `ATRASO` por contrato
+a cada 24h; a data prevista é `created_at + deadline`.
 
 ---
 

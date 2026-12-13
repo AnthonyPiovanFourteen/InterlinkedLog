@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Domain\Repositories\AppNotificationRepository;
 use App\Domain\Repositories\AuditLogRepository;
 use App\Domain\Repositories\CarrierCredentialRepository;
 use App\Domain\Repositories\CarrierInvoiceRepository;
@@ -39,6 +40,7 @@ use App\Infrastructure\Gateways\RodonavesGateway;
 use App\Infrastructure\Integrations\CompanyEventPublisher;
 use App\Infrastructure\Integrations\HttpCompanyWebhook;
 use App\Infrastructure\Integrations\OutboundUrlGuard;
+use App\Infrastructure\Repositories\Eloquent\EloquentAppNotificationRepository;
 use App\Infrastructure\Repositories\Eloquent\EloquentAuditLogRepository;
 use App\Infrastructure\Repositories\Eloquent\EloquentCarrierCredentialRepository;
 use App\Infrastructure\Repositories\Eloquent\EloquentCarrierInvoiceRepository;
@@ -92,6 +94,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(ContractRepository::class, EloquentContractRepository::class);
         $this->app->singleton(TrackingEventRepository::class, EloquentTrackingEventRepository::class);
         $this->app->singleton(AuditLogRepository::class, EloquentAuditLogRepository::class);
+        $this->app->singleton(AppNotificationRepository::class, EloquentAppNotificationRepository::class);
         $this->app->singleton(SystemLogRepository::class, EloquentSystemLogRepository::class);
         $this->app->singleton(AuthService::class, TokenAuthService::class);
         $this->app->singleton(QuotationEngineService::class, QuotationEngine::class);

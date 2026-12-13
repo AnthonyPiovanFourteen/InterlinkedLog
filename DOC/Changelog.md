@@ -10,6 +10,27 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Rastreio e notificações (Fase 4.1)
+
+*2026-12-13*
+
+- **POD/comprovante de entrega:** upload de PDF/JPG/PNG no rastreamento, com
+  download. Ao anexar, o contrato vira `Entregue`, um evento `Entregue` é
+  criado se ainda não existir e o arquivo fica no volume `backend-storage`.
+- **Notificações in-app:** sino no cabeçalho com contador de não lidas, lista
+  das últimas 50, marcar uma/todas como lidas. Tipos: rastreio, entrega,
+  comprovante e atraso.
+- **Alerta de atraso:** comando `tracking:alerts` (a cada 6 horas) cria no
+  máximo uma notificação por contrato a cada 24h; data prevista =
+  `created_at + deadline`.
+- **Correção:** a atualização de status por evento agora usa
+  `Contract::withStatus()`, preservando `tracking_mode`, `tracking_gateway` e o
+  POD (antes o construtor manual podia resetar o modo de rastreio).
+- 5 novos testes de POD, notificações, leitura, tenancy e atraso; suíte em
+  **327** testes.
+
+---
+
 ## Documentos fiscais (Fase 3.1)
 
 *2026-12-13*

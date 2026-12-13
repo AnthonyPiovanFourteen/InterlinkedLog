@@ -61,6 +61,9 @@ class EloquentContractRepository implements ContractRepository
                 'cancel_reason' => $contract->cancelReason,
                 'tracking_mode' => $contract->trackingMode,
                 'tracking_gateway' => $contract->trackingGateway,
+                'pod_path' => $contract->podPath,
+                'pod_name' => $contract->podName,
+                'pod_uploaded_at' => $contract->podUploadedAt,
                 'created_at' => $contract->createdAt ?: now(),
                 'updated_at' => $contract->updatedAt ?: now(),
             ]
@@ -92,6 +95,9 @@ class EloquentContractRepository implements ContractRepository
             updatedAt: $model->updated_at?->toIso8601String() ?? '',
             trackingMode: $model->tracking_mode ?? ContractEntity::TRACKING_MANUAL,
             trackingGateway: $model->tracking_gateway,
+            podPath: $model->pod_path,
+            podName: $model->pod_name,
+            podUploadedAt: $model->pod_uploaded_at?->toIso8601String(),
         );
     }
 }

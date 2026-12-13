@@ -47,6 +47,9 @@ class Contract
         public readonly string $updatedAt = '',
         public readonly string $trackingMode = self::TRACKING_MANUAL,
         public readonly ?string $trackingGateway = null,
+        public readonly ?string $podPath = null,
+        public readonly ?string $podName = null,
+        public readonly ?string $podUploadedAt = null,
     ) {}
 
     public function isAutoTracked(): bool
@@ -79,6 +82,68 @@ class Contract
             documentNumber: $documentNumber,
             cteNumber: $cteNumber,
             cancelledAt: null, cancelReason: null,
+        );
+    }
+
+    public function withStatus(string $status, string $updatedAt): self
+    {
+        return new self(
+            id: $this->id,
+            companyId: $this->companyId,
+            quotationId: $this->quotationId,
+            nfNumber: $this->nfNumber,
+            carrierId: $this->carrierId,
+            carrierName: $this->carrierName,
+            originCity: $this->originCity,
+            destinationCity: $this->destinationCity,
+            destinationState: $this->destinationState,
+            freightValue: $this->freightValue,
+            fees: $this->fees,
+            finalValue: $this->finalValue,
+            deadline: $this->deadline,
+            status: $status,
+            documentNumber: $this->documentNumber,
+            cteNumber: $this->cteNumber,
+            cancelledAt: $this->cancelledAt,
+            cancelReason: $this->cancelReason,
+            createdAt: $this->createdAt,
+            updatedAt: $updatedAt,
+            trackingMode: $this->trackingMode,
+            trackingGateway: $this->trackingGateway,
+            podPath: $this->podPath,
+            podName: $this->podName,
+            podUploadedAt: $this->podUploadedAt,
+        );
+    }
+
+    public function withPod(?string $path, ?string $name, ?string $uploadedAt, string $updatedAt): self
+    {
+        return new self(
+            id: $this->id,
+            companyId: $this->companyId,
+            quotationId: $this->quotationId,
+            nfNumber: $this->nfNumber,
+            carrierId: $this->carrierId,
+            carrierName: $this->carrierName,
+            originCity: $this->originCity,
+            destinationCity: $this->destinationCity,
+            destinationState: $this->destinationState,
+            freightValue: $this->freightValue,
+            fees: $this->fees,
+            finalValue: $this->finalValue,
+            deadline: $this->deadline,
+            status: $this->status,
+            documentNumber: $this->documentNumber,
+            cteNumber: $this->cteNumber,
+            cancelledAt: $this->cancelledAt,
+            cancelReason: $this->cancelReason,
+            createdAt: $this->createdAt,
+            updatedAt: $updatedAt,
+            trackingMode: $this->trackingMode,
+            trackingGateway: $this->trackingGateway,
+            podPath: $path,
+            podName: $name,
+            podUploadedAt: $uploadedAt,
         );
     }
 }

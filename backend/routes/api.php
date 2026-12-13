@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\CompanyController;
 use App\Http\Controllers\Api\ContractController;
 use App\Http\Controllers\Api\FiscalDocumentController;
 use App\Http\Controllers\Api\FreightTableController;
+use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\QuotationController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SupportController;
@@ -73,10 +74,17 @@ Route::prefix('v1')->group(function () {
         Route::patch('fiscal-documents/{id}/contract', [FiscalDocumentController::class, 'link']);
         Route::get('fiscal-documents/{id}/xml', [FiscalDocumentController::class, 'download']);
 
+        Route::get('notifications', [NotificationController::class, 'index']);
+        Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
+        Route::patch('notifications/{id}/read', [NotificationController::class, 'markRead']);
+        Route::post('notifications/read-all', [NotificationController::class, 'markAllRead']);
+
         Route::get('tracking', [TrackingController::class, 'index']);
         Route::get('tracking/{contractId}', [TrackingController::class, 'show']);
         Route::post('tracking/{contractId}/events', [TrackingController::class, 'store']);
         Route::patch('tracking/{contractId}/events/{eventId}', [TrackingController::class, 'annotate']);
+        Route::post('tracking/{contractId}/pod', [TrackingController::class, 'uploadPod']);
+        Route::get('tracking/{contractId}/pod', [TrackingController::class, 'downloadPod']);
 
         Route::get('reports/dashboard', [ReportController::class, 'dashboard']);
         Route::get('reports/detailed', [ReportController::class, 'detailed']);

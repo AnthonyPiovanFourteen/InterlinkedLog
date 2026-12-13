@@ -1,7 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { MapPin, Truck, CheckCircle2, Clock, Circle, Plus, AlertTriangle } from "lucide-react";
+import {
+  MapPin,
+  Truck,
+  CheckCircle2,
+  Clock,
+  Circle,
+  Plus,
+  AlertTriangle,
+  Download,
+  Upload,
+} from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +43,9 @@ interface TrackedCargo {
   destination_city: string;
   status: string;
   deadline: number;
+  has_pod: boolean;
+  pod_name: string | null;
+  pod_uploaded_at: string | null;
   events: TrackingEvent[];
 }
 
@@ -71,6 +84,40 @@ function RastreamentoPage() {
     queryKey: ["tracking"],
     queryFn: () => api.get<{ data: TrackedCargo[] }>("/tracking").then((r) => r.data),
   });
+
+  const podMutation = useMutation({
+    mutationFn: (file: File) => {
+      if (!selected) throw new Error("Carga não selecionada");
+      const data = new FormData();
+      data.append("file", file);
+      return api.post(`/tracking/${selected.contract_id}/pod`, data);
+    },
+    onSuccess: async () => {
+      const result = await refetch();
+      const updated = result.data?.find((c) => c.contract_id === selected?.contract_id);
+      if (updated) setSelected(updated);
+      toast.success("Comprovante de entrega anexado.");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const downloadPod = async (cargo: TrackedCargo) => {
+    const token = localStorage.getItem("token");
+    const res = await fetch(`/api/v1/tracking/${cargo.contract_id}/pod`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      toast.error("Erro ao baixar o comprovante.");
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = cargo.pod_name ?? "comprovante";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <div className="space-y-5">
@@ -190,6 +237,40 @@ function RastreamentoPage() {
                     </div>
                   );
                 })()}
+
+                <section className="mb-5 rounded-md border border-border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-semibold">Comprovante de entrega</h4>
+                      <p className="text-xs text-muted-foreground">
+                        {selected.has_pod
+                          ? (selected.pod_name ?? "Comprovante anexado")
+                          : "Nenhum comprovante anexado."}
+                      </p>
+                    </div>
+                    {selected.has_pod ? (
+                      <Button size="sm" variant="outline" onClick={() => downloadPod(selected)}>
+                        <Download className="mr-1 h-3.5 w-3.5" /> Baixar
+                      </Button>
+                    ) : (
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-input bg-background px-3 py-2 text-xs font-medium hover:bg-accent">
+                        <Upload className="h-3.5 w-3.5" />
+                        {podMutation.isPending ? "Enviando..." : "Anexar comprovante"}
+                        <input
+                          type="file"
+                          className="hidden"
+                          accept=".pdf,.jpg,.jpeg,.png"
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            if (file) podMutation.mutate(file);
+                            event.target.value = "";
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                </section>
+
                 <ol className="relative space-y-5">
                   {selected.events.length === 0 ? (
                     <p className="text-sm text-muted-foreground py-4 text-center">

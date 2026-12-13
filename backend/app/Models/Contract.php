@@ -5,7 +5,11 @@ namespace App\Models;
 use App\Models\Concerns\TenantScoped;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property Carbon|null $pod_uploaded_at
+ */
 class Contract extends Model
 {
     use TenantScoped;
@@ -35,12 +39,16 @@ class Contract extends Model
         'cancel_reason',
         'tracking_mode',
         'tracking_gateway',
+        'pod_path',
+        'pod_name',
+        'pod_uploaded_at',
     ];
 
     protected function casts(): array
     {
         return [
             'id' => 'string',
+            'pod_uploaded_at' => 'datetime',
         ];
     }
 

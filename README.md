@@ -31,6 +31,7 @@ por webhook.
 | Atendimento | Chat com IA dentro da plataforma, por qualquer API no formato da OpenAI — OpenRouter ou Google AI Studio, com plano gratuito (sem chave, assistente por regras) |
 | Financeiro | Faturas de frete (contas a pagar): vínculo com contratos, aprovação, pagamento total/parcial e anexos |
 | Documentos fiscais | Recebimento de NF-e/CT-e em XML, armazenamento, consulta e vínculo ao contrato — sem emissão |
+| Rastreio e alertas | POD/comprovante de entrega, notificações in-app e alerta de atraso |
 | Empacotamento | Docker Compose (postgres + backend + worker + frontend) |
 | Qualidade | PHPUnit, Vitest, PHPStan 5 + PHPat, Pint, ESLint, hadolint, CI com 6 jobs |
 
@@ -208,6 +209,17 @@ Em modo automático, o humano só pode **acrescentar observação** — criar ev
 recusado com 422, e quem alimenta é o sincronismo, agendado a cada 30 minutos
 (`php artisan tracking:sync`). A deduplicação usa o identificador do evento na
 transportadora, então o job pode rodar quantas vezes for.
+
+**Comprovante de entrega (POD):** a tela de rastreamento aceita PDF/JPG/PNG de
+até 10 MB. Ao anexar, a contratação vira `Entregue`, um evento `Entregue` é
+criado (se ainda não existir) e o comprovante pode ser baixado depois. O arquivo
+fica no volume `backend-storage`.
+
+**Notificações:** o sino no cabeçalho mostra as notificações da empresa
+(entrega concluída, ocorrência, comprovante e atraso), com contador de não lidas
+e ação de marcar todas. O comando `php artisan tracking:alerts`, agendado a cada
+6 horas, cria no máximo uma notificação de atraso por contrato a cada 24 horas;
+a data prevista é `created_at + deadline`.
 
 ## Faturas de frete (contas a pagar)
 
@@ -617,7 +629,7 @@ docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_t
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
 
-A suíte tem **322 testes** (unitário, feature, arquitetura), todos rodando em
+A suíte tem **327 testes** (unitário, feature, arquitetura), todos rodando em
 PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
 `postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
 `postgres-data` é inicializado. Se ele faltar, crie à mão:

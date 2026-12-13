@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Application\Services\CompanyNotifier;
+use App\Domain\Entities\AppNotification;
 use App\Domain\Entities\Contract;
 use App\Domain\Entities\TrackingEvent;
 use App\Domain\Repositories\ContractRepository;
@@ -9,6 +11,7 @@ use App\Domain\Repositories\TrackingEventRepository;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
@@ -17,6 +20,7 @@ class TrackingController extends Controller
     public function __construct(
         private TrackingEventRepository $trackingRepository,
         private ContractRepository $contractRepository,
+        private CompanyNotifier $notifier,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -37,6 +41,9 @@ class TrackingController extends Controller
                 'destination_city' => $c->destinationCity,
                 'status' => $c->status,
                 'deadline' => $c->deadline,
+                'has_pod' => $c->podPath !== null,
+                'pod_name' => $c->podName,
+                'pod_uploaded_at' => $c->podUploadedAt,
                 'events' => array_map(fn (TrackingEvent $e) => [
                     'id' => $e->id, 'title' => $e->title,
                     'date' => $e->date, 'time' => $e->time,
@@ -110,6 +117,25 @@ class TrackingController extends Controller
 
         $this->trackingRepository->save($event);
 
+        $title = mb_strtolower($request->input('title'));
+        if (str_contains($title, 'entregue')) {
+            $this->notifier->notify(
+                $companyId,
+                AppNotification::TYPE_DELIVERY,
+                'Entrega concluída',
+                "NF {$contract->nfNumber} entregue por {$contract->carrierName}.",
+                $contract->id,
+            );
+        } elseif (str_contains($title, 'ocorrência') || str_contains($title, 'ocorrencia') || str_contains($title, 'atraso')) {
+            $this->notifier->notify(
+                $companyId,
+                AppNotification::TYPE_TRACKING,
+                'Ocorrência no rastreio',
+                "NF {$contract->nfNumber}: {$request->input('title')}.",
+                $contract->id,
+            );
+        }
+
         $validStatuses = [
             'Coleta Agendada' => Contract::STATUS_SCHEDULED,
             'Coletado' => Contract::STATUS_COLLECTED,
@@ -120,18 +146,9 @@ class TrackingController extends Controller
         ];
 
         if (isset($validStatuses[$request->input('title')])) {
-            $updated = new Contract(
-                id: $contract->id, companyId: $contract->companyId,
-                quotationId: $contract->quotationId, nfNumber: $contract->nfNumber,
-                carrierId: $contract->carrierId, carrierName: $contract->carrierName,
-                originCity: $contract->originCity, destinationCity: $contract->destinationCity,
-                destinationState: $contract->destinationState,
-                freightValue: $contract->freightValue, fees: $contract->fees,
-                finalValue: $contract->finalValue, deadline: $contract->deadline,
-                status: $validStatuses[$request->input('title')],
-                documentNumber: $contract->documentNumber,
-                cancelledAt: $contract->cancelledAt, cancelReason: $contract->cancelReason,
-                createdAt: $contract->createdAt, updatedAt: now()->toIso8601String(),
+            $updated = $contract->withStatus(
+                $validStatuses[$request->input('title')],
+                now()->toIso8601String(),
             );
             $this->contractRepository->save($updated);
         }
@@ -139,6 +156,99 @@ class TrackingController extends Controller
         return response()->json([
             'data' => ['id' => $event->id, 'title' => $event->title],
         ], 201);
+    }
+
+    public function uploadPod(Request $request, string $contractId): JsonResponse
+    {
+        $companyId = (string) $request->attributes->get('company_id');
+        $contract = $this->contractRepository->findById($contractId);
+
+        if (! $contract || $contract->companyId !== $companyId) {
+            return response()->json(['message' => 'Contratação não encontrada'], 404);
+        }
+        if ($contract->status === Contract::STATUS_CANCELLED) {
+            return response()->json(['message' => 'Contratação cancelada não aceita comprovante'], 422);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'file' => 'required|file|mimes:pdf,jpg,jpeg,png|max:10240',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $file = $request->file('file');
+        if (! $file) {
+            return response()->json(['message' => 'Arquivo não enviado'], 422);
+        }
+
+        $extension = strtolower($file->getClientOriginalExtension() ?: 'bin');
+        $path = $file->storeAs('pods/'.$companyId, $contractId.'.'.$extension, 'local');
+        if ($path === false) {
+            return response()->json(['message' => 'Não foi possível salvar o comprovante'], 500);
+        }
+
+        if ($contract->podPath && $contract->podPath !== $path) {
+            Storage::disk('local')->delete($contract->podPath);
+        }
+
+        $now = now()->toIso8601String();
+        $updated = $contract->withPod($path, $file->getClientOriginalName(), $now, $now);
+        if ($updated->status !== Contract::STATUS_DELIVERED) {
+            $updated = $updated->withStatus(Contract::STATUS_DELIVERED, $now);
+        }
+        $this->contractRepository->save($updated);
+
+        $hasDelivered = collect($this->trackingRepository->findByContract($contractId))
+            ->contains(fn (TrackingEvent $e) => mb_strtolower($e->title) === 'entregue');
+
+        if (! $hasDelivered) {
+            $event = TrackingEvent::create(
+                id: Str::orderedUuid()->toString(),
+                contractId: $contractId,
+                title: 'Entregue',
+                date: now()->toDateString(),
+                time: now()->format('H:i'),
+                observation: 'Comprovante de entrega anexado',
+                origin: TrackingEvent::ORIGIN_MANUAL,
+            );
+            $this->trackingRepository->save($event);
+        }
+
+        $this->notifier->notify(
+            $companyId,
+            AppNotification::TYPE_POD,
+            'Comprovante de entrega anexado',
+            "NF {$contract->nfNumber} marcada como entregue.",
+            $contractId,
+        );
+
+        return response()->json([
+            'data' => [
+                'has_pod' => true,
+                'pod_name' => $file->getClientOriginalName(),
+                'pod_uploaded_at' => $now,
+                'status' => Contract::STATUS_DELIVERED,
+            ],
+        ]);
+    }
+
+    public function downloadPod(Request $request, string $contractId)
+    {
+        $companyId = (string) $request->attributes->get('company_id');
+        $contract = $this->contractRepository->findById($contractId);
+
+        if (! $contract || $contract->companyId !== $companyId || ! $contract->podPath) {
+            return response()->json(['message' => 'Comprovante não encontrado'], 404);
+        }
+        if (! Storage::disk('local')->exists($contract->podPath)) {
+            return response()->json(['message' => 'Arquivo não encontrado'], 404);
+        }
+
+        return Storage::disk('local')->download(
+            $contract->podPath,
+            $contract->podName ?: basename($contract->podPath),
+        );
     }
 
     /**
