@@ -326,6 +326,13 @@ não código.
 | `LLM_BASE_URL` | ✅ | ✅ | vazio | Só com `custom`. Os provedores conhecidos já usam `https://openrouter.ai/api/v1` e `https://generativelanguage.googleapis.com/v1beta/openai` |
 | `LLM_TIMEOUT` | ✅ | ✅ | `60` | Segundos por chamada ao provedor. Cada chamada recebe também só o que sobra do prazo de 140 s da resposta inteira |
 | `LLM_COMPANY_CALLS_PER_HOUR` | ✅ | ✅ | `100` | Chamadas ao provedor por empresa por hora (`services.llm.company_calls_per_hour`). A chave é uma só para a plataforma: sem o teto, uma empresa esgotaria a cota de todas. Acima dele, aquela empresa é atendida pelo assistente por regras até a janela de uma hora passar |
+| `LLM_FALLBACK_PROVIDER` | ✅ | ✅ | vazio | Provedor de reserva (`gemini`, `openrouter` ou `custom`). Só entra com a chave |
+| `LLM_FALLBACK_API_KEY` | ✅ | ✅ | vazio | Chave da reserva. Sem provider e chave, não há failover |
+| `LLM_FALLBACK_MODEL` / `LLM_FALLBACK_BASE_URL` | ✅ | ✅ | vazio | Opcionais; vazio usa o padrão do provedor de reserva |
+
+Com principal e reserva configurados, cada chamada tenta o principal e, se ele
+falhar (rede, limite, 5xx, chave), tenta a reserva antes de o chat cair nas
+regras. O prazo é dividido entre os provedores para a reserva ainda ter tempo.
 
 Chave gratuita: OpenRouter em https://openrouter.ai/keys; Google AI Studio em
 https://aistudio.google.com/apikey (com `LLM_PROVIDER=gemini`).

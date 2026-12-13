@@ -2,6 +2,7 @@
 
 namespace App\Infrastructure\Support;
 
+use App\Domain\Services\ChatCompletionClient;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
@@ -17,7 +18,7 @@ use Illuminate\Support\Sleep;
  *
  * A chave fica só no servidor; o navegador nunca a vê.
  */
-class OpenAiCompatibleClient
+class OpenAiCompatibleClient implements ChatCompletionClient
 {
     /** @var array<string, array{base_url: string, model: string}> */
     public const PROVIDERS = [
@@ -137,12 +138,19 @@ class OpenAiCompatibleClient
         return [
             'message' => $choice['message'],
             'finish_reason' => (string) ($choice['finish_reason'] ?? 'stop'),
+            'provider' => $this->provider,
+            'model' => $this->resolvedModel(),
         ];
     }
 
     public function provider(): string
     {
         return $this->provider;
+    }
+
+    public function fallbackProvider(): ?string
+    {
+        return null;
     }
 
     /**

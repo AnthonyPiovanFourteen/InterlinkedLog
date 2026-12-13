@@ -24,7 +24,12 @@ export const Route = createFileRoute("/atendimento")({
 });
 
 interface Settings {
-  assistant: { engine: "ia" | "regras"; provider: string | null; model: string | null };
+  assistant: {
+    engine: "ia" | "regras";
+    provider: string | null;
+    model: string | null;
+    fallback_provider: string | null;
+  };
   webhook: { url: string | null; configured: boolean; secret: string | null; events: string[] };
 }
 
@@ -337,7 +342,17 @@ function Configuration({ settings }: { settings: Settings }) {
           {assistant.engine === "ia" ? (
             <p>
               Respondendo com <strong>{assistant.model}</strong> via{" "}
-              <strong>{providerLabel[assistant.provider ?? ""] ?? assistant.provider}</strong>.
+              <strong>{providerLabel[assistant.provider ?? ""] ?? assistant.provider}</strong>
+              {assistant.fallback_provider ? (
+                <>
+                  {" "}
+                  · reserva:{" "}
+                  <strong>
+                    {providerLabel[assistant.fallback_provider] ?? assistant.fallback_provider}
+                  </strong>
+                </>
+              ) : null}
+              .
             </p>
           ) : (
             <p>
@@ -347,9 +362,10 @@ function Configuration({ settings }: { settings: Settings }) {
           )}
           <p className="text-muted-foreground text-xs leading-relaxed">
             A chave fica só no servidor, nas variáveis <code>LLM_PROVIDER</code> e{" "}
-            <code>LLM_API_KEY</code> (OpenRouter ou Google AI Studio, ambos com plano gratuito). Se
-            o provedor falhar, o chat responde por regras ou passa a conversa para o administrador —
-            o usuário nunca fica sem resposta.
+            <code>LLM_API_KEY</code> (OpenRouter ou Google AI Studio, ambos com plano gratuito). A
+            reserva opcional usa <code>LLM_FALLBACK_PROVIDER</code> e{" "}
+            <code>LLM_FALLBACK_API_KEY</code>: se o principal falhar, ela responde antes de o chat
+            cair nas regras. O usuário nunca fica sem resposta.
           </p>
           <Button variant="outline" onClick={() => testAi.mutate()} disabled={testAi.isPending}>
             {testAi.isPending ? "Testando…" : "Testar IA"}

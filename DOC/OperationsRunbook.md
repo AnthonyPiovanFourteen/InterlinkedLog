@@ -265,7 +265,7 @@ O `interlinkedlog_test` é criado automaticamente na primeira inicialização do
 ```bash
 # PRIMÁRIO — container (sem composer install em runtime; imagem com dev deps)
 docker compose up -d
-docker compose run --rm test            # roda os 350 testes contra interlinkedlog_test
+docker compose run --rm test            # roda os 354 testes contra interlinkedlog_test
 
 # Local — exige PHP com pdo_pgsql no host e o PostgreSQL do compose de pé
 # (porta 127.0.0.1:5432). Na dúvida, use o container acima.
@@ -460,12 +460,20 @@ regras, com as mesmas ferramentas da IA.
    # LLM_MODEL=                  # vazio = openrouter/free ou gemini-flash-latest
    # LLM_BASE_URL=               # só com LLM_PROVIDER=custom (qualquer API no formato da OpenAI)
    # LLM_COMPANY_CALLS_PER_HOUR=100  # chamadas ao provedor por empresa por hora
+   # Reserva opcional: se o principal falhar, ela responde antes das regras.
+   # LLM_FALLBACK_PROVIDER=gemini
+   # LLM_FALLBACK_API_KEY=AIza...
+   # LLM_FALLBACK_MODEL=
+   # LLM_FALLBACK_BASE_URL=
 
    docker compose up -d          # recria backend e worker com as variáveis novas
    ```
 
    O compose repassa as `LLM_*` ao backend e ao worker — é o worker que chama a
    IA. A chave fica só no servidor: não aparece na tela nem em resposta da API.
+   Com principal e reserva, o chat tenta o primeiro e, se ele falhar, o segundo;
+   se os dois falharem, responde por regras (ou passa para o administrador se
+   alguma ferramenta já foi executada).
 3. Em **Atendimento → Configuração** (admin), o card **IA do chat** mostra o
    modelo e o provedor em uso — ou "por regras", sem chave. **Testar IA** faz
    uma chamada curta ao provedor com as mesmas ferramentas do chat e mostra o

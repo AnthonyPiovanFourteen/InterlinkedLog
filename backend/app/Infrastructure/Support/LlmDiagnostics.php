@@ -3,6 +3,7 @@
 namespace App\Infrastructure\Support;
 
 use App\Domain\Services\AssistantDiagnostics;
+use App\Domain\Services\ChatCompletionClient;
 
 /**
  * "Testar IA" na tela de configuração: uma chamada curta com as MESMAS
@@ -12,7 +13,7 @@ use App\Domain\Services\AssistantDiagnostics;
 class LlmDiagnostics implements AssistantDiagnostics
 {
     public function __construct(
-        private OpenAiCompatibleClient $client,
+        private ChatCompletionClient $client,
         private SupportToolbox $toolbox,
     ) {}
 
@@ -24,6 +25,7 @@ class LlmDiagnostics implements AssistantDiagnostics
             'engine' => $configured ? 'ia' : 'regras',
             'provider' => $configured ? $this->client->provider() : null,
             'model' => $configured ? $this->client->resolvedModel() : null,
+            'fallback_provider' => $configured ? $this->client->fallbackProvider() : null,
         ];
     }
 
@@ -35,7 +37,7 @@ class LlmDiagnostics implements AssistantDiagnostics
 
         $started = microtime(true);
         try {
-            $this->client->chat(
+            $result = $this->client->chat(
                 [['role' => 'user', 'content' => 'Teste de conexão. Responda apenas: OK']],
                 $this->toolbox->definitions(),
                 maxTokens: 50,
@@ -44,9 +46,13 @@ class LlmDiagnostics implements AssistantDiagnostics
             return ['ok' => false, 'message' => $e->getMessage(), 'latency_ms' => (int) ((microtime(true) - $started) * 1000)];
         }
 
+        $model = (string) ($result['model'] ?? $this->client->resolvedModel());
+        $provider = (string) ($result['provider'] ?? $this->client->provider());
+        $reserve = $provider !== '' && $provider !== $this->client->provider() ? " (reserva: {$provider})" : '';
+
         return [
             'ok' => true,
-            'message' => "{$this->client->resolvedModel()} respondeu",
+            'message' => "{$model}{$reserve} respondeu",
             'latency_ms' => (int) ((microtime(true) - $started) * 1000),
         ];
     }

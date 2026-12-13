@@ -156,7 +156,7 @@ Atendimento.
 |---|---|
 | Chat | O `SupportChat` acima, como o usuário logado |
 | Conversas (admin) / Histórico (usuário comum) | Lista com filtros **Aguardando admin**, **Abertas** e **Encerradas** (atualiza a cada 15 s; conversa selecionada a cada 2,5 s enquanto `awaiting_reply`, senão 5 s). Admin vê todas as da empresa, com **Assumir**, **Devolver à IA**, **Encerrar** e resposta como administrador (responder assume a conversa); usuário comum vê só as próprias, sem ações — o filtro é do backend |
-| Configuração | Só Admin (a aba nem aparece para os demais). **IA do chat**: modelo e provedor em uso, ou "por regras" sem chave, e o botão **Testar IA** (`POST /support/settings/ai-test`, mostra o tempo de resposta ou o erro do provedor). **Integração sistêmica (webhook de saída)**: URL, **Salvar webhook**, **Enviar teste** e **Gerar novo segredo** — o segredo inteiro aparece uma vez só, com botão de copiar. **Webhook de entrada (rastreio)**: **Gerar token de entrada**, URL de recebimento, token (exibido uma vez) e exemplo de payload. **Notificações**: e-mail dos alertas e matriz sino/e-mail por tipo |
+| Configuração | Só Admin (a aba nem aparece para os demais). **IA do chat**: modelo, provedor e reserva em uso, ou "por regras" sem chave, e o botão **Testar IA** (`POST /support/settings/ai-test`, mostra o tempo de resposta ou o erro do provedor). **Integração sistêmica (webhook de saída)**: URL, **Salvar webhook**, **Enviar teste** e **Gerar novo segredo** — o segredo inteiro aparece uma vez só, com botão de copiar. **Webhook de entrada (rastreio)**: **Gerar token de entrada**, URL de recebimento, token (exibido uma vez) e exemplo de payload. **Notificações**: e-mail dos alertas e matriz sino/e-mail por tipo |
 
 ### Usuários (`usuarios.tsx`)
 

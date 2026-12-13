@@ -10,6 +10,23 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Redundância de provedor de IA (Fase 4.5)
+
+*2026-12-13*
+
+- **Failover OpenRouter → Google AI Studio**: com `LLM_FALLBACK_PROVIDER` e
+  `LLM_FALLBACK_API_KEY`, o chat tenta a reserva quando o principal falha
+  (rede, 429, 5xx ou chave), antes de cair no assistente por regras.
+- A cadeia divide o prazo entre os provedores e reaproveita a mesma conversa e
+  as mesmas ferramentas; ferramenta já executada **não roda de novo** no
+  failover.
+- A tela de configuração mostra o provedor de reserva e o **Testar IA** usa a
+  cadeia, indicando quando quem respondeu foi a reserva.
+- 4 novos testes de failover, dupla falha, ferramenta sem duplicação e
+  diagnóstico; suíte em **354** testes.
+
+---
+
 ## Preferências de notificação (Fase 4.4)
 
 *2026-12-13*

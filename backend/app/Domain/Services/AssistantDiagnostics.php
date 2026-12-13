@@ -8,7 +8,7 @@ namespace App\Domain\Services;
  */
 interface AssistantDiagnostics
 {
-    /** @return array{engine: string, provider: string|null, model: string|null} */
+    /** @return array{engine: string, provider: string|null, model: string|null, fallback_provider: string|null} */
     public function describe(): array;
 
     /** @return array{ok: bool, message: string, latency_ms: int} */

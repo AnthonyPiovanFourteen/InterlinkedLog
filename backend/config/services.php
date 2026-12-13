@@ -45,6 +45,12 @@ return [
         'api_key' => env('LLM_API_KEY'),
         'model' => env('LLM_MODEL'),
         'base_url' => env('LLM_BASE_URL'),
+        // Provedor de reserva: entra quando o principal falha (rede, 5xx,
+        // limite etc.). Sem as duas variáveis, não há reserva.
+        'fallback_provider' => env('LLM_FALLBACK_PROVIDER'),
+        'fallback_api_key' => env('LLM_FALLBACK_API_KEY'),
+        'fallback_model' => env('LLM_FALLBACK_MODEL'),
+        'fallback_base_url' => env('LLM_FALLBACK_BASE_URL'),
         'timeout' => (float) env('LLM_TIMEOUT', 60),
         // Chamadas ao provedor por empresa por hora (a chave é da plataforma
         // toda). Acima disso, aquela empresa é atendida pelas regras.

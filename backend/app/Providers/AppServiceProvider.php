@@ -23,6 +23,7 @@ use App\Domain\Repositories\UserRepository;
 use App\Domain\Services\AssistantDiagnostics;
 use App\Domain\Services\AuthService;
 use App\Domain\Services\CepLookupService;
+use App\Domain\Services\ChatCompletionClient;
 use App\Domain\Services\CnpjLookupService;
 use App\Domain\Services\CompanyWebhook;
 use App\Domain\Services\FreightBenchmarkService;
@@ -67,6 +68,7 @@ use App\Infrastructure\Services\QuotationEngine;
 use App\Infrastructure\Services\ReportGenerator;
 use App\Infrastructure\Services\TokenAuthService;
 use App\Infrastructure\Services\ViaCepLookupService;
+use App\Infrastructure\Support\FailoverOpenAiClient;
 use App\Infrastructure\Support\LlmDiagnostics;
 use App\Infrastructure\Support\OpenAiCompatibleAssistant;
 use App\Infrastructure\Support\OpenAiCompatibleClient;
@@ -139,22 +141,40 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(CompanyWebhook::class, HttpCompanyWebhook::class);
         $this->app->singleton(OutboundUrlGuard::class, fn () => new OutboundUrlGuard);
 
-        $this->app->bind(OpenAiCompatibleClient::class, fn () => new OpenAiCompatibleClient(
-            provider: (string) config('services.llm.provider'),
-            apiKey: config('services.llm.api_key'),
-            model: config('services.llm.model'),
-            baseUrl: config('services.llm.base_url'),
-            timeout: (float) config('services.llm.timeout'),
-            appUrl: (string) config('app.url'),
-        ));
+        $this->app->bind(ChatCompletionClient::class, function () {
+            $clients = [new OpenAiCompatibleClient(
+                provider: (string) config('services.llm.provider'),
+                apiKey: config('services.llm.api_key'),
+                model: config('services.llm.model'),
+                baseUrl: config('services.llm.base_url'),
+                timeout: (float) config('services.llm.timeout'),
+                appUrl: (string) config('app.url'),
+            )];
+
+            $fallbackProvider = (string) config('services.llm.fallback_provider');
+            $fallbackKey = (string) config('services.llm.fallback_api_key');
+            if ($fallbackProvider !== '' && $fallbackKey !== '') {
+                $clients[] = new OpenAiCompatibleClient(
+                    provider: $fallbackProvider,
+                    apiKey: $fallbackKey,
+                    model: config('services.llm.fallback_model'),
+                    baseUrl: config('services.llm.fallback_base_url'),
+                    timeout: (float) config('services.llm.timeout'),
+                    appUrl: (string) config('app.url'),
+                );
+            }
+
+            return new FailoverOpenAiClient($clients);
+        });
         $this->app->bind(AssistantDiagnostics::class, LlmDiagnostics::class);
         $this->app->when(OpenAiCompatibleAssistant::class)
             ->needs('$companyCallsPerHour')
             ->give(fn () => (int) config('services.llm.company_calls_per_hour'));
 
-        // Com LLM_API_KEY, responde a IA; sem ela, as regras. As duas usam a
-        // mesma SupportToolbox, e a IA cai nas regras se o provedor falhar.
-        $this->app->bind(SupportAssistant::class, fn ($app) => $app->make(OpenAiCompatibleClient::class)->configured()
+        // Com chave de IA, responde o modelo (com reserva, se configurada);
+        // sem chave, as regras. As duas usam a mesma SupportToolbox, e a IA cai
+        // nas regras se todos os provedores falharem.
+        $this->app->bind(SupportAssistant::class, fn ($app) => $app->make(ChatCompletionClient::class)->configured()
             ? $app->make(OpenAiCompatibleAssistant::class)
             : $app->make(RuleBasedSupportAssistant::class));
     }

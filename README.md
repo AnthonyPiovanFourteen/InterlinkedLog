@@ -28,7 +28,7 @@ por webhook e podem devolver ocorrências de rastreio pelo webhook de entrada.
 | Autenticação | Token Bearer (gerado no login, persistido no localStorage) |
 | Fila | Laravel Queue sobre PostgreSQL (driver `database`), com worker próprio |
 | Integrações | Braspress, Jadlog, Jamef, Loggi e Rodonaves; ViaCEP (CEP) e BrasilAPI (CNPJ) |
-| Atendimento | Chat com IA dentro da plataforma, por qualquer API no formato da OpenAI — OpenRouter ou Google AI Studio, com plano gratuito (sem chave, assistente por regras) |
+| Atendimento | Chat com IA dentro da plataforma, por qualquer API no formato da OpenAI — OpenRouter ou Google AI Studio, com plano gratuito, reserva automática entre os dois e assistente por regras sem chave |
 | Financeiro | Faturas de frete (contas a pagar): vínculo com contratos, aprovação, pagamento total/parcial e anexos |
 | Documentos fiscais | Recebimento de NF-e/CT-e em XML, armazenamento, consulta e vínculo ao contrato — sem emissão |
 | Rastreio e alertas | POD/comprovante de entrega, notificações in-app e alerta de atraso |
@@ -338,8 +338,9 @@ cada ferramenta o servidor reconfere que o usuário continua ativo e na empresa.
 formato da OpenAI — OpenRouter (padrão, modelo `openrouter/free`) ou Google AI
 Studio (`gemini-flash-latest`), os dois com plano gratuito. Sem a chave, um
 assistente por regras com as mesmas ferramentas; a demonstração funciona sem
-conta. Com a IA o pedido vai em linguagem livre; as regras entendem formatos
-como estes:
+conta. Com um segundo provedor em `LLM_FALLBACK_*`, ele assume se o principal
+falhar (rede, limite, 5xx, chave) antes de o chat cair nas regras. Com a IA o
+pedido vai em linguagem livre; as regras entendem formatos como estes:
 
 ```
 qual a situação da nota 000001?
@@ -462,6 +463,8 @@ no servidor e nunca aparece em resposta da API:
 | `LLM_PROVIDER` | `openrouter` (padrão), `gemini` (Google AI Studio) ou `custom` |
 | `LLM_MODEL` | Vazio = padrão do provedor (`openrouter/free` ou `gemini-flash-latest`) |
 | `LLM_BASE_URL` | Só para `custom`: qualquer API no formato da OpenAI |
+| `LLM_FALLBACK_PROVIDER` / `LLM_FALLBACK_API_KEY` | Provedor de reserva: `gemini`, `openrouter` ou `custom` + chave. Sem os dois, não há reserva |
+| `LLM_FALLBACK_MODEL` / `LLM_FALLBACK_BASE_URL` | Opcionais; vazio usa o padrão do provedor de reserva |
 | `LLM_COMPANY_CALLS_PER_HOUR` | Chamadas ao provedor por empresa por hora (padrão `100`). Acima disso, aquela empresa é atendida pelas regras |
 
 Os **alertas por e-mail** usam o SMTP do `.env` da raiz (o compose repassa as
@@ -660,7 +663,7 @@ docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_t
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
 
-A suíte tem **350 testes** (unitário, feature, arquitetura), todos rodando em
+A suíte tem **354 testes** (unitário, feature, arquitetura), todos rodando em
 PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
 `postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
 `postgres-data` é inicializado. Se ele faltar, crie à mão:

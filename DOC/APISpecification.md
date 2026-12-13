@@ -967,7 +967,8 @@ na hora. As permissões são aplicadas no servidor, não no prompt.
     "assistant": {
       "engine": "ia | regras",
       "provider": "openrouter | gemini | custom | null",
-      "model": "openrouter/free | null"
+      "model": "openrouter/free | null",
+      "fallback_provider": "gemini | null"
     },
     "webhook": {
       "url": "string | null (só para Admin)",

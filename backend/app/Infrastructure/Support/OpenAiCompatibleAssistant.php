@@ -6,6 +6,7 @@ use App\Domain\Entities\SupportConversation;
 use App\Domain\Entities\SupportReply;
 use App\Domain\Repositories\SupportConversationRepository;
 use App\Domain\Repositories\SupportSettingsRepository;
+use App\Domain\Services\ChatCompletionClient;
 use App\Domain\Services\SupportAssistant;
 use DomainException;
 use Illuminate\Support\Facades\Log;
@@ -74,7 +75,7 @@ PROMPT;
     private const ASSISTANT_FIELDS = ['role', 'content', 'tool_calls', 'reasoning_details', 'extra_content'];
 
     public function __construct(
-        private OpenAiCompatibleClient $client,
+        private ChatCompletionClient $client,
         private SupportToolbox $toolbox,
         private SupportConversationRepository $conversations,
         private SupportSettingsRepository $settings,

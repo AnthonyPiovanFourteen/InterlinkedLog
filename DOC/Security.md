@@ -301,7 +301,7 @@ se o usuário clicar em **Nova conversa** entre a leitura e a gravação.
 
 | Segredo | Onde fica | Exposição |
 |---|---|---|
-| `LLM_API_KEY` | Ambiente do compose (backend e worker) | Nunca em resposta: `GET /support/settings` e o Testar IA devolvem só motor, provedor e modelo. Sai do servidor apenas no `Authorization` da chamada ao provedor |
+| `LLM_API_KEY` / `LLM_FALLBACK_API_KEY` | Ambiente do compose (backend e worker) | Nunca em resposta: `GET /support/settings` e o Testar IA devolvem só motor, provedor, modelo e reserva. Saem do servidor apenas no `Authorization` da chamada ao provedor |
 | `webhook_secret` (`whsec_...`) | `companies`, criptografado com `APP_KEY` | Inteiro só na resposta que o gerou; depois, prefixo, e só para Admin |
 | token do webhook de entrada | `tracking_webhook_tokens.token_hash` (SHA-256) | Inteiro só na resposta que o gerou; o banco guarda apenas o hash. Gerar outro invalida o anterior |
 | `notification_email` | `companies` | Escrita só por Admin; lido pelos usuários da empresa. Recebe título e corpo das notificações (NF, transportadora) |
