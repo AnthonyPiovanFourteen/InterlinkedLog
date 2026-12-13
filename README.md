@@ -32,6 +32,7 @@ por webhook e podem devolver ocorrências de rastreio pelo webhook de entrada.
 | Financeiro | Faturas de frete (contas a pagar): vínculo com contratos, aprovação, pagamento total/parcial e anexos |
 | Documentos fiscais | Recebimento de NF-e/CT-e em XML, armazenamento, consulta e vínculo ao contrato — sem emissão |
 | Rastreio e alertas | POD/comprovante de entrega, notificações in-app e alerta de atraso |
+| Alertas por e-mail | Notificações de entrega, ocorrência, atraso e POD para um e-mail da empresa (opcional, via SMTP) |
 | Webhook de entrada | Recebimento de eventos de rastreio da transportadora/ERP, com token por empresa e idempotência |
 | Agendamento | `php artisan schedule:work` no serviço `scheduler` (sync de rastreio e alertas) |
 | Empacotamento | Docker Compose (postgres + backend + worker + scheduler + frontend) |
@@ -231,6 +232,12 @@ público, limitado a 120 requisições por minuto por IP.
 e ação de marcar todas. O comando `php artisan tracking:alerts`, agendado a cada
 6 horas, cria no máximo uma notificação de atraso por contrato a cada 24 horas;
 a data prevista é `created_at + deadline`.
+
+**Alertas por e-mail:** opcional. Em **Atendimento → Configuração**, o admin
+informa um e-mail que recebe as mesmas notificações; deixar vazio desliga o
+canal e o sino continua funcionando. O envio passa pelo `worker` (job
+`SendNotificationEmailJob`) e usa o SMTP configurado nas variáveis `MAIL_*`. Sem
+SMTP (`MAIL_MAILER=log`, o padrão), a mensagem fica no log em vez de falhar.
 
 ## Faturas de frete (contas a pagar)
 
@@ -455,6 +462,17 @@ no servidor e nunca aparece em resposta da API:
 | `LLM_BASE_URL` | Só para `custom`: qualquer API no formato da OpenAI |
 | `LLM_COMPANY_CALLS_PER_HOUR` | Chamadas ao provedor por empresa por hora (padrão `100`). Acima disso, aquela empresa é atendida pelas regras |
 
+Os **alertas por e-mail** usam o SMTP do `.env` da raiz (o compose repassa as
+variáveis ao backend e ao worker). Sem `MAIL_MAILER=smtp`, o e-mail fica no log:
+
+| Variável | Para quê |
+|---|---|
+| `MAIL_MAILER` | `log` (padrão, não envia) ou `smtp` |
+| `MAIL_HOST` / `MAIL_PORT` | Servidor SMTP e porta (`587` padrão; `465` com `MAIL_SCHEME=smtps`) |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` | Credenciais do SMTP |
+| `MAIL_SCHEME` | `smtp` (padrão) ou `smtps` |
+| `MAIL_FROM_ADDRESS` / `MAIL_FROM_NAME` | Remetente das mensagens |
+
 Para rodar **fora do Docker**, use os templates `.env.example` e
 `backend/.env.example` como ponto de partida (o backend exige PHP com
 `pdo_pgsql`, e o usuário do banco precisa poder criar a extensão `unaccent` —
@@ -640,7 +658,7 @@ docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_t
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
 
-A suíte tem **337 testes** (unitário, feature, arquitetura), todos rodando em
+A suíte tem **343 testes** (unitário, feature, arquitetura), todos rodando em
 PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
 `postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
 `postgres-data` é inicializado. Se ele faltar, crie à mão:

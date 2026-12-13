@@ -715,6 +715,8 @@ Notificações in-app da empresa (entrega, ocorrência, comprovante e atraso).
 | Método | Path | Descrição |
 |--------|------|-----------|
 | GET | `/notifications` | Lista as 50 mais recentes; `?unread=1` filtra não lidas |
+| GET | `/notifications/settings` | E-mail que recebe os alertas (`null` = desligado) |
+| PUT | `/notifications/settings` | Define/limpa o e-mail de alertas (Admin) |
 | GET | `/notifications/unread-count` | Contador de não lidas |
 | PATCH | `/notifications/{id}/read` | Marca uma como lida |
 | POST | `/notifications/read-all` | Marca todas como lidas |
@@ -722,6 +724,11 @@ Notificações in-app da empresa (entrega, ocorrência, comprovante e atraso).
 As notificações são criadas por evento de rastreio (`Entregue`/ocorrência),
 upload de POD e pelo comando `tracking:alerts` (atraso, no máximo uma por
 contrato a cada 24h).
+
+**PUT `/notifications/settings`** recebe
+`{ "notification_email": "alertas@empresa.com" }`; `null` ou vazio desliga o
+canal. O e-mail sai pelo `worker` (`SendNotificationEmailJob`) com o SMTP do
+servidor; o sino in-app continua funcionando em qualquer caso.
 
 ---
 
@@ -1063,6 +1070,7 @@ no log e retentada como as demais.
 | `/carrier-invoices` | CarrierInvoiceController | 11 | Requer token (Admin) |
 | `/fiscal-documents` | FiscalDocumentController | 5 | Requer token (leitura: empresa; upload/vínculo: Admin) |
 | `/notifications` | NotificationController | 4 | Requer token |
+| `/notifications/settings` | NotificationSettingsController | 2 | Requer token (escrita: Admin) |
 | `/tracking` | TrackingController | 5 | Requer token |
 | `/tracking/webhook` | TrackingWebhookController | 1 | Público (`X-Webhook-Token`) |
 | `/tracking/webhook-token` | TrackingWebhookController | 1 | Requer token (Admin) |

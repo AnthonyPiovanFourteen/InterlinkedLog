@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Copy, Headset, KeyRound, Sparkles, Webhook } from "lucide-react";
+import { Bot, Copy, Headset, KeyRound, Mail, Sparkles, Webhook } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -221,6 +221,17 @@ function Configuration({ settings }: { settings: Settings }) {
   const [webhookUrl, setWebhookUrl] = useState(settings.webhook.url ?? "");
   const [newSecret, setNewSecret] = useState<string | null>(null);
   const [inbound, setInbound] = useState<{ token: string; url: string } | null>(null);
+  const [notificationEmail, setNotificationEmail] = useState("");
+  const emailSettings = useQuery({
+    queryKey: ["notification-settings"],
+    queryFn: () =>
+      api
+        .get<{ data: { notification_email: string | null } }>("/notifications/settings")
+        .then((r) => r.data),
+  });
+  useEffect(() => {
+    if (emailSettings.data) setNotificationEmail(emailSettings.data.notification_email ?? "");
+  }, [emailSettings.data]);
 
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
@@ -253,6 +264,22 @@ function Configuration({ settings }: { settings: Settings }) {
     onSuccess: (data) => {
       setInbound(data);
       toast.success("Token de entrada gerado. Copie agora: ele não aparece de novo.");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const saveEmail = useMutation({
+    mutationFn: () =>
+      api
+        .put<{ data: { notification_email: string | null } }>("/notifications/settings", {
+          notification_email: notificationEmail.trim() || null,
+        })
+        .then((r) => r.data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["notification-settings"], data);
+      setNotificationEmail(data.notification_email ?? "");
+      toast.success(
+        data.notification_email ? "E-mail de alertas salvo." : "Alertas por e-mail desligados.",
+      );
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -366,6 +393,35 @@ function Configuration({ settings }: { settings: Settings }) {
               </>
             )}
           </div>
+        </CardContent>
+      </Card>
+
+      <Card className="border-border/70 shadow-none">
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Mail className="h-4 w-4" /> Alertas por e-mail
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            Recebe entrega, ocorrência, atraso e comprovante. Deixe vazio para desligar; o sino
+            continua funcionando.
+          </p>
+          <div className="space-y-1.5">
+            <Label>E-mail</Label>
+            <Input
+              type="email"
+              value={notificationEmail}
+              placeholder="operacao@suaempresa.com.br"
+              onChange={(e) => setNotificationEmail(e.target.value)}
+            />
+          </div>
+          <Button disabled={saveEmail.isPending} onClick={() => saveEmail.mutate()}>
+            {saveEmail.isPending ? "Salvando..." : "Salvar e-mail"}
+          </Button>
+          <p className="text-muted-foreground text-xs">
+            O envio usa o SMTP configurado no servidor (<code>MAIL_*</code>).
+          </p>
         </CardContent>
       </Card>
 

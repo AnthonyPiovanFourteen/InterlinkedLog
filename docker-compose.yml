@@ -70,6 +70,17 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_TIMEOUT: ${LLM_TIMEOUT:-60}
       LLM_COMPANY_CALLS_PER_HOUR: ${LLM_COMPANY_CALLS_PER_HOUR:-100}
+      # E-mail dos alertas (NotificationMail). O default `log` não envia nada:
+      # sem SMTP, a mensagem fica no log em vez de falhar. Com SMTP, preencha
+      # as variáveis no .env da raiz.
+      MAIL_MAILER: ${MAIL_MAILER:-log}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SCHEME: ${MAIL_SCHEME:-smtp}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-no-reply@interlinkedlog.com.br}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-InterlinkedLog}
     volumes:
       # Anexos de faturas (PDF/XML/imagem) e demais arquivos privados.
       # O backup do PostgreSQL não inclui este volume; copie-o à parte.
@@ -140,6 +151,15 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_TIMEOUT: ${LLM_TIMEOUT:-60}
       LLM_COMPANY_CALLS_PER_HOUR: ${LLM_COMPANY_CALLS_PER_HOUR:-100}
+      # O worker é quem envia o e-mail dos alertas: mesmas variáveis do backend.
+      MAIL_MAILER: ${MAIL_MAILER:-log}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SCHEME: ${MAIL_SCHEME:-smtp}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-no-reply@interlinkedlog.com.br}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-InterlinkedLog}
     depends_on:
       backend:
         condition: service_healthy

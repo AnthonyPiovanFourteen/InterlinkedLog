@@ -202,6 +202,7 @@ Empresa raiz de cada tenant.
 | `type` | VARCHAR(50) | N | Tipo da empresa |
 | `phone` | VARCHAR(20) | S | Telefone |
 | `email` | VARCHAR | S | E-mail de contato |
+| `notification_email` | VARCHAR(255) | S | E-mail que recebe os alertas (entrega, ocorrência, atraso e POD). Vazio desliga; o sino in-app continua |
 | `city` | VARCHAR | S | Cidade |
 | `uf` | VARCHAR(2) | S | Estado |
 | `webhook_url` | VARCHAR(500) | S | URL do sistema da empresa (integração sistêmica). Só endereço público (HTTPS em produção), conferido ao salvar e no envio |
@@ -957,6 +958,7 @@ Migrations de `2026-12-13` (faturas, cotação completa, documentos fiscais, POD
 | `2026_12_13_000003_create_fiscal_documents` | `fiscal_documents` (XML de NF-e/CT-e recebido e vínculo ao contrato) |
 | `2026_12_13_000004_add_pod_and_notifications` | `contracts.pod_path`/`pod_name`/`pod_uploaded_at` e `app_notifications` |
 | `2026_12_13_000005_create_tracking_webhook_tokens` | `tracking_webhook_tokens` (token de entrada de rastreio por empresa) |
+| `2026_12_13_000006_add_notification_email_to_companies` | `companies.notification_email` (e-mail dos alertas, opcional) |
 
 ### Comandos
 

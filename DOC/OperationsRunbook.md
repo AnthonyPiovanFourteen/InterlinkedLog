@@ -265,7 +265,7 @@ O `interlinkedlog_test` é criado automaticamente na primeira inicialização do
 ```bash
 # PRIMÁRIO — container (sem composer install em runtime; imagem com dev deps)
 docker compose up -d
-docker compose run --rm test            # roda os 337 testes contra interlinkedlog_test
+docker compose run --rm test            # roda os 343 testes contra interlinkedlog_test
 
 # Local — exige PHP com pdo_pgsql no host e o PostgreSQL do compose de pé
 # (porta 127.0.0.1:5432). Na dúvida, use o container acima.
@@ -379,6 +379,39 @@ curl -X POST https://interlinkedlog.com.br/api/v1/tracking/webhook \
 - O recebimento é síncrono (não passa pelo `worker`), mas grava evento e
   notificação no PostgreSQL. Não é preciso reiniciar nada depois de gerar o
   token.
+
+### Alertas por e-mail
+
+Opcional. O admin define o endereço em **Atendimento → Configuração → Alertas
+por e-mail**; deixar vazio desliga o canal e o sino continua funcionando.
+
+1. Configure o SMTP no `.env` da raiz e recrie backend e worker:
+
+   ```bash
+   # .env da raiz
+   MAIL_MAILER=smtp
+   MAIL_HOST=smtp.exemplo.com.br
+   MAIL_PORT=587
+   MAIL_USERNAME=alertas@exemplo.com.br
+   MAIL_PASSWORD=...
+   MAIL_SCHEME=smtp          # smtps para a porta 465
+   MAIL_FROM_ADDRESS=no-reply@interlinkedlog.com.br
+   MAIL_FROM_NAME=InterlinkedLog
+
+   docker compose up -d backend worker
+   ```
+
+2. O envio é assíncrono: o job `SendNotificationEmailJob` roda no `worker`
+   (3 tentativas, timeout de 30 s). Sem worker, o e-mail fica na fila.
+3. Sem SMTP (`MAIL_MAILER=log`, o padrão), nada sai: a mensagem fica no log do
+   worker. Para conferir:
+
+   ```bash
+   docker compose exec worker grep -a 'InterlinkedLog]' storage/logs/laravel.log | tail
+   ```
+
+4. Falha de SMTP não desfaz a notificação nem o evento: o job tenta de novo e,
+   se esgotar, fica em `queue:failed`.
 
 ---
 

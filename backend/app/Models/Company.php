@@ -18,6 +18,7 @@ class Company extends Model
         'type',
         'phone',
         'email',
+        'notification_email',
         'city',
         'uf',
         'webhook_url',

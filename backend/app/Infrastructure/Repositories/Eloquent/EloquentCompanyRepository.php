@@ -39,6 +39,7 @@ class EloquentCompanyRepository implements CompanyRepository
                 'name' => $company->name,
                 'cnpj' => $company->cnpj,
                 'type' => $company->plan,
+                'notification_email' => $company->notificationEmail,
                 'created_at' => $company->createdAt ?: now(),
                 'updated_at' => $company->updatedAt ?: now(),
             ]
@@ -60,6 +61,7 @@ class EloquentCompanyRepository implements CompanyRepository
             status: null,
             createdAt: $model->created_at?->toIso8601String() ?? '',
             updatedAt: $model->updated_at?->toIso8601String() ?? '',
+            notificationEmail: $model->notification_email,
         );
     }
 }

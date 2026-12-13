@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\ContractController;
 use App\Http\Controllers\Api\FiscalDocumentController;
 use App\Http\Controllers\Api\FreightTableController;
 use App\Http\Controllers\Api\NotificationController;
+use App\Http\Controllers\Api\NotificationSettingsController;
 use App\Http\Controllers\Api\QuotationController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SupportController;
@@ -81,6 +82,8 @@ Route::prefix('v1')->group(function () {
         Route::get('fiscal-documents/{id}/xml', [FiscalDocumentController::class, 'download']);
 
         Route::get('notifications', [NotificationController::class, 'index']);
+        Route::get('notifications/settings', [NotificationSettingsController::class, 'show']);
+        Route::put('notifications/settings', [NotificationSettingsController::class, 'update']);
         Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
         Route::patch('notifications/{id}/read', [NotificationController::class, 'markRead']);
         Route::post('notifications/read-all', [NotificationController::class, 'markAllRead']);

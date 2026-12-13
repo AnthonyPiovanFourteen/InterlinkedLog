@@ -64,7 +64,7 @@ flowchart TB
 |---------|--------|-----------|----------------|-----------|
 | `postgres` | `postgres:18-alpine` | `127.0.0.1:5432` | 5432 | Banco de dados (volume `postgres-data`) — porta só na interface local |
 | `backend` | `./backend` (PHP 8.4 Alpine) | — | 8000 | nginx + php-fpm; volume `backend-storage` em `/app/storage/app` (anexos de faturas) |
-| `worker` | `./backend` | — | — | Fila: cotação nas APIs, sincronismo de rastreio, resposta da IA no chat e webhooks da empresa |
+| `worker` | `./backend` | — | — | Fila: cotação nas APIs, sincronismo de rastreio, resposta da IA no chat, webhooks da empresa e envio de e-mail dos alertas |
 | `scheduler` | `./backend` | — | — | `php artisan schedule:work`: `tracking:sync` a cada 30 min e `tracking:alerts` a cada 6 h |
 | `frontend` | `.` (Bun Alpine) | `${FRONTEND_BIND:-0.0.0.0}:3000` | 3000 | SSR de produção + proxy de `/api/*`; em VPS use `FRONTEND_BIND=127.0.0.1` atrás do proxy TLS |
 | `test` | `./backend` (target `dev`) | — | — | Só sob `--profile test`; não sobe com `up -d` |
@@ -332,6 +332,23 @@ https://aistudio.google.com/apikey (com `LLM_PROVIDER=gemini`).
 
 O worker precisa das mesmas variáveis: é ele que chama a IA. O backend as usa
 para mostrar o motor em Atendimento → Configuração e para o **Testar IA**.
+
+### Alertas por e-mail
+
+Bloco `mail` do `config/mail.php`. Sem `MAIL_MAILER=smtp`, o e-mail fica no log
+(não é enviado), então o recurso é opcional e não quebra a operação.
+
+| Variável | Backend | Worker | Default | Descrição |
+|----------|:-:|:-:|---------|-----------|
+| `MAIL_MAILER` | ✅ | ✅ | `log` | `log` grava no log; `smtp` envia de verdade |
+| `MAIL_HOST` / `MAIL_PORT` | ✅ | ✅ | vazio / `587` | Servidor SMTP |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` | ✅ | ✅ | vazio | Credenciais do SMTP |
+| `MAIL_SCHEME` | ✅ | ✅ | `smtp` | `smtps` para a porta 465 |
+| `MAIL_FROM_ADDRESS` / `MAIL_FROM_NAME` | ✅ | ✅ | `no-reply@interlinkedlog.com.br` / `InterlinkedLog` | Remetente |
+
+O endereço de destino é por empresa (`companies.notification_email`), definido
+pelo Admin em Atendimento → Configuração. O envio é feito pelo job
+`SendNotificationEmailJob` no `worker`.
 
 ### Importação de instalação antiga (`db:import-mysql`)
 

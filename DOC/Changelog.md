@@ -10,6 +10,25 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Alertas por e-mail (Fase 4.3)
+
+*2026-12-13*
+
+- **E-mail por empresa** para as notificações de entrega, ocorrência, atraso e
+  POD, configurado em Atendimento → Configuração (Admin). Vazio desliga o
+  canal; o sino in-app continua.
+- Envio assíncrono pelo `worker` (`SendNotificationEmailJob`, 3 tentativas,
+  timeout de 30 s). O endereço é lido no envio: limpar o campo cancela jobs
+  pendentes.
+- Template `emails.notification` com tipo, título, corpo e link do
+  rastreamento.
+- SMTP via `MAIL_*`; sem `MAIL_MAILER=smtp` a mensagem fica no log, sem falhar
+  a operação que gerou a notificação.
+- 6 novos testes de configuração, validação, permissão, envio, ausência de
+  endereço e leitura no envio; suíte em **343** testes.
+
+---
+
 ## Webhook de entrada de rastreio (Fase 4.2)
 
 *2026-12-13*
