@@ -65,6 +65,7 @@ flowchart TB
 | `postgres` | `postgres:18-alpine` | `127.0.0.1:5432` | 5432 | Banco de dados (volume `postgres-data`) — porta só na interface local |
 | `backend` | `./backend` (PHP 8.4 Alpine) | — | 8000 | nginx + php-fpm; volume `backend-storage` em `/app/storage/app` (anexos de faturas) |
 | `worker` | `./backend` | — | — | Fila: cotação nas APIs, sincronismo de rastreio, resposta da IA no chat e webhooks da empresa |
+| `scheduler` | `./backend` | — | — | `php artisan schedule:work`: `tracking:sync` a cada 30 min e `tracking:alerts` a cada 6 h |
 | `frontend` | `.` (Bun Alpine) | `${FRONTEND_BIND:-0.0.0.0}:3000` | 3000 | SSR de produção + proxy de `/api/*`; em VPS use `FRONTEND_BIND=127.0.0.1` atrás do proxy TLS |
 | `test` | `./backend` (target `dev`) | — | — | Só sob `--profile test`; não sobe com `up -d` |
 

@@ -145,6 +145,32 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  scheduler:
+    build:
+      context: ./backend
+    # tracking:sync (30 min) e tracking:alerts (6 h) dependem deste processo.
+    command: php artisan schedule:work
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_DEBUG: ${APP_DEBUG:-false}
+      APP_KEY: ${APP_KEY:-base64:RznMgFB/a8l7NtPJYyrrQ9P6/YyWUfLFZ9BKjyyHZR8=}
+      LOG_CHANNEL: stack
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${POSTGRES_DB:-interlinkedlog}
+      DB_USERNAME: ${POSTGRES_USER:-interlinked}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-interlinked}
+      CACHE_STORE: database
+      SESSION_DRIVER: database
+      QUEUE_CONNECTION: database
+      DB_QUEUE_RETRY_AFTER: ${DB_QUEUE_RETRY_AFTER:-240}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
   frontend:
     build: .
     ports:

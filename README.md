@@ -32,7 +32,8 @@ por webhook.
 | Financeiro | Faturas de frete (contas a pagar): vínculo com contratos, aprovação, pagamento total/parcial e anexos |
 | Documentos fiscais | Recebimento de NF-e/CT-e em XML, armazenamento, consulta e vínculo ao contrato — sem emissão |
 | Rastreio e alertas | POD/comprovante de entrega, notificações in-app e alerta de atraso |
-| Empacotamento | Docker Compose (postgres + backend + worker + frontend) |
+| Agendamento | `php artisan schedule:work` no serviço `scheduler` (sync de rastreio e alertas) |
+| Empacotamento | Docker Compose (postgres + backend + worker + scheduler + frontend) |
 | Qualidade | PHPUnit, Vitest, PHPStan 5 + PHPat, Pint, ESLint, hadolint, CI com 6 jobs |
 
 ## Documentação

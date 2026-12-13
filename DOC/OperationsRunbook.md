@@ -7,6 +7,7 @@ Procedimentos operacionais do backend (PostgreSQL 18 em Docker Compose).
 - `postgres` — PostgreSQL 18 (`postgres:18-alpine`), volume nomeado `postgres-data` em `/var/lib/postgresql`, porta só em `127.0.0.1:5432`, credenciais via `.env` na raiz (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`; defaults de dev no `docker-compose.yml`).
 - `backend` — PHP 8.4 (nginx + php-fpm), roda `migrate` no boot após aguardar o PostgreSQL (retry com backoff no `docker-entrypoint.sh`).
 - `worker` — `php artisan queue:work`: cotação nas APIs, rastreio, respostas da IA no chat e webhooks das empresas. Recebe as mesmas `LLM_*` do backend.
+- `scheduler` — `php artisan schedule:work`: dispara `tracking:sync` (30 min) e `tracking:alerts` (6 h). Sem ele, o rastreio automático e os alertas de atraso não rodam.
 - `frontend` — TanStack Start.
 
 Nenhuma configuração é gravada em `.env` dentro da imagem — tudo vem do ambiente do compose.
