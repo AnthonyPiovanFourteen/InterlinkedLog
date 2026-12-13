@@ -78,19 +78,9 @@ class CreateContractUseCase
 
             $this->contractRepository->save($contract);
 
-            $quotation = new Quotation(
-                id: $quotation->id, companyId: $quotation->companyId,
-                userId: $quotation->userId,
-                nfNumber: $quotation->nfNumber, senderCnpj: $quotation->senderCnpj,
-                receiverCnpj: $quotation->receiverCnpj,
-                originCep: $quotation->originCep, destinationCep: $quotation->destinationCep,
-                originCity: $quotation->originCity, destinationCity: $quotation->destinationCity,
-                destinationState: $quotation->destinationState,
-                weight: $quotation->weight, boxes: $quotation->boxes,
-                volume: $quotation->volume, cargoValue: $quotation->cargoValue,
-                status: Quotation::STATUS_CONTRACTED, results: $quotation->results,
-                validUntil: $quotation->validUntil,
-                createdAt: $quotation->createdAt, updatedAt: now()->toIso8601String(),
+            $quotation = $quotation->withStatus(
+                Quotation::STATUS_CONTRACTED,
+                now()->toIso8601String(),
             );
             $this->quotationRepository->save($quotation);
 

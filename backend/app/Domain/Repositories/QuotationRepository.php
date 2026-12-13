@@ -12,6 +12,8 @@ interface QuotationRepository
 
     public function findByCompany(string $companyId, array $filters = []): array;
 
+    public function existsByQuoteNumber(string $companyId, string $quoteNumber, ?string $exceptId = null): bool;
+
     /**
      * Acrescenta UM resultado, sem tocar nos demais. O save() regrava o
      * conjunto inteiro, o que não serve para cotação que chega aos poucos.

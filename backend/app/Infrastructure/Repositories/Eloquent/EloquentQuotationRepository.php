@@ -3,9 +3,11 @@
 namespace App\Infrastructure\Repositories\Eloquent;
 
 use App\Domain\Entities\Quotation as QuotationEntity;
+use App\Domain\Entities\QuotationItem;
 use App\Domain\Repositories\QuotationRepository;
 use App\Infrastructure\Persistence\TextMatch;
 use App\Models\Quotation;
+use App\Models\QuotationItem as QuotationItemModel;
 use App\Models\QuotationResult;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -14,7 +16,7 @@ class EloquentQuotationRepository implements QuotationRepository
 {
     public function findById(string $id): ?QuotationEntity
     {
-        $model = Quotation::with('results')->find($id);
+        $model = Quotation::with(['results', 'items'])->find($id);
         if (! $model) {
             return null;
         }
@@ -24,7 +26,7 @@ class EloquentQuotationRepository implements QuotationRepository
 
     public function findByIdForUpdate(string $id): ?QuotationEntity
     {
-        $model = Quotation::with('results')->whereKey($id)->lockForUpdate()->first();
+        $model = Quotation::with(['results', 'items'])->whereKey($id)->lockForUpdate()->first();
         if (! $model) {
             return null;
         }
@@ -34,7 +36,7 @@ class EloquentQuotationRepository implements QuotationRepository
 
     public function findByCompany(string $companyId, array $filters = []): array
     {
-        $query = Quotation::with('results')->where('company_id', $companyId);
+        $query = Quotation::with(['results', 'items'])->where('company_id', $companyId);
 
         if (! empty($filters['status'])) {
             $query->where('status', $filters['status']);
@@ -72,6 +74,17 @@ class EloquentQuotationRepository implements QuotationRepository
         );
     }
 
+    public function existsByQuoteNumber(
+        string $companyId,
+        string $quoteNumber,
+        ?string $exceptId = null,
+    ): bool {
+        return Quotation::where('company_id', $companyId)
+            ->where('quote_number', $quoteNumber)
+            ->when($exceptId, fn ($q) => $q->where('id', '!=', $exceptId))
+            ->exists();
+    }
+
     public function save(QuotationEntity $quotation): void
     {
         $id = $quotation->id ?? Str::orderedUuid()->toString();
@@ -83,6 +96,7 @@ class EloquentQuotationRepository implements QuotationRepository
                     'id' => $id,
                     'company_id' => $quotation->companyId,
                     'user_id' => $quotation->userId,
+                    'quote_number' => $quotation->quoteNumber,
                     'nf_number' => $quotation->nfNumber,
                     'sender_cnpj' => $quotation->senderCnpj,
                     'receiver_cnpj' => $quotation->receiverCnpj,
@@ -91,10 +105,25 @@ class EloquentQuotationRepository implements QuotationRepository
                     'origin_city' => $quotation->originCity,
                     'destination_city' => $quotation->destinationCity,
                     'destination_state' => $quotation->destinationState,
+                    'collection_date' => $quotation->collectionDate,
+                    'modal' => $quotation->modal,
+                    'operation_type' => $quotation->operationType,
+                    'freight_condition' => $quotation->freightCondition,
+                    'origin_street' => $quotation->originStreet,
+                    'origin_number' => $quotation->originNumber,
+                    'origin_complement' => $quotation->originComplement,
+                    'origin_district' => $quotation->originDistrict,
+                    'destination_street' => $quotation->destinationStreet,
+                    'destination_number' => $quotation->destinationNumber,
+                    'destination_complement' => $quotation->destinationComplement,
+                    'destination_district' => $quotation->destinationDistrict,
                     'weight' => $quotation->weight,
                     'boxes' => $quotation->boxes,
                     'volume' => $quotation->volume,
                     'cargo_value' => $quotation->cargoValue,
+                    'cubage_factor' => $quotation->cubageFactor,
+                    'cubage_weight' => $quotation->cubageWeight,
+                    'billable_weight' => $quotation->billableWeight,
                     'status' => $quotation->status,
                     'valid_until' => $quotation->validUntil,
                     'created_at' => $quotation->createdAt ?: now(),
@@ -123,6 +152,29 @@ class EloquentQuotationRepository implements QuotationRepository
                     ]);
                 }
             }
+
+            if (! empty($quotation->items)) {
+                QuotationItemModel::where('quotation_id', $id)->delete();
+
+                foreach ($quotation->items as $item) {
+                    QuotationItemModel::create([
+                        'id' => Str::orderedUuid()->toString(),
+                        'quotation_id' => $id,
+                        'description' => $item->description,
+                        'product_code' => $item->productCode,
+                        'product_class' => $item->productClass,
+                        'quantity' => $item->quantity,
+                        'unit_value' => $item->unitValue,
+                        'weight' => $item->weight,
+                        'volume' => $item->volume,
+                        'width' => $item->width,
+                        'height' => $item->height,
+                        'depth' => $item->depth,
+                        'cubage_weight' => $item->cubageWeight,
+                        'notes' => $item->notes,
+                    ]);
+                }
+            }
         });
     }
 
@@ -143,6 +195,22 @@ class EloquentQuotationRepository implements QuotationRepository
                 'protocol' => $r->protocol,
             ];
         })->toArray();
+
+        $items = $model->items->map(fn (QuotationItemModel $item) => new QuotationItem(
+            id: $item->id,
+            description: $item->description,
+            productCode: $item->product_code,
+            productClass: $item->product_class,
+            quantity: (float) $item->quantity,
+            unitValue: (float) $item->unit_value,
+            weight: (float) $item->weight,
+            volume: (float) $item->volume,
+            width: $item->width !== null ? (float) $item->width : null,
+            height: $item->height !== null ? (float) $item->height : null,
+            depth: $item->depth !== null ? (float) $item->depth : null,
+            cubageWeight: (float) $item->cubage_weight,
+            notes: $item->notes,
+        ))->all();
 
         return new QuotationEntity(
             id: $model->id,
@@ -165,6 +233,23 @@ class EloquentQuotationRepository implements QuotationRepository
             validUntil: $model->valid_until,
             createdAt: $model->created_at?->toIso8601String() ?? '',
             updatedAt: $model->updated_at?->toIso8601String() ?? '',
+            quoteNumber: $model->quote_number,
+            collectionDate: $model->collection_date?->toDateString(),
+            modal: $model->modal,
+            operationType: $model->operation_type,
+            freightCondition: $model->freight_condition,
+            originStreet: $model->origin_street,
+            originNumber: $model->origin_number,
+            originComplement: $model->origin_complement,
+            originDistrict: $model->origin_district,
+            destinationStreet: $model->destination_street,
+            destinationNumber: $model->destination_number,
+            destinationComplement: $model->destination_complement,
+            destinationDistrict: $model->destination_district,
+            cubageFactor: (float) $model->cubage_factor,
+            cubageWeight: (float) ($model->cubage_weight ?? 0),
+            billableWeight: (float) ($model->billable_weight ?? 0),
+            items: $items,
         );
     }
 }

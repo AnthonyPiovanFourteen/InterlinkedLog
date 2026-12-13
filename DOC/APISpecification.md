@@ -410,6 +410,14 @@ file: XML da NF-e
   "receiver_cnpj": "string",
   "origin_cep": "string",
   "destination_cep": "string",
+  "origin_street": "string",
+  "origin_number": "string",
+  "origin_complement": "string",
+  "origin_district": "string",
+  "destination_street": "string",
+  "destination_number": "string",
+  "destination_complement": "string",
+  "destination_district": "string",
   "weight": "float",
   "boxes": "int",
   "volume": "float",
@@ -425,12 +433,49 @@ file: XML da NF-e
   "receiver_cnpj": "string",
   "origin_cep": "string",
   "destination_cep": "string",
-  "weight": "float",
-  "boxes": "int",
-  "volume": "float",
-  "cargo_value": "float"
+  "collection_date": "date | null",
+  "modal": "rod | aer | flu | fer | null",
+  "operation_type": "remessa | recebimento | transferencia | cotacao | ecommerce | outros | null",
+  "freight_condition": "CIF | FOB | null",
+  "origin_street": "string | null",
+  "origin_number": "string | null",
+  "origin_complement": "string | null",
+  "origin_district": "string | null",
+  "destination_street": "string | null",
+  "destination_number": "string | null",
+  "destination_complement": "string | null",
+  "destination_district": "string | null",
+  "weight": "float (obrigatório sem items)",
+  "boxes": "int (obrigatório sem items)",
+  "volume": "float (obrigatório sem items)",
+  "cargo_value": "float (obrigatório sem items)",
+  "items": [
+    {
+      "description": "string",
+      "product_code": "string | null",
+      "product_class": "string | null",
+      "quantity": "float",
+      "unit_value": "float",
+      "weight": "float (kg por unidade)",
+      "volume": "float | null (m³ por unidade)",
+      "width": "float | null (m)",
+      "height": "float | null (m)",
+      "depth": "float | null (m)",
+      "notes": "string | null"
+    }
+  ]
 }
 ```
+
+Quando `items` é enviado, os totais (`weight`, `boxes`, `volume`, `cargo_value`)
+são calculados a partir dele e o peso faturável vira `max(peso real, volume ×
+QUOTATION_CUBAGE_FACTOR)`. Sem `items`, o comportamento antigo (peso informado)
+continua. O `quote_number` é gerado pelo servidor no formato
+`COT-AAAAMMDD-XXXXXX`.
+
+A resposta inclui `quote_number`, `collection_date`, `modal`, `operation_type`,
+`freight_condition`, endereços, `items`, `cubage_factor`, `cubage_weight`,
+`billable_weight`, além dos campos anteriores.
 
 CEP fora do mapa local é resolvido pelo ViaCEP: CEP não encontrado → `422` com
 o CEP na mensagem; ViaCEP indisponível (inclusive timeout ou falha de rede) →

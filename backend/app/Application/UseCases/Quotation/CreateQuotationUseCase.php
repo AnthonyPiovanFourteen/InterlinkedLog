@@ -4,6 +4,7 @@ namespace App\Application\UseCases\Quotation;
 
 use App\Domain\Entities\Quotation;
 use App\Domain\Entities\QuotationGatewayAttempt;
+use App\Domain\Entities\QuotationItem;
 use App\Domain\Exceptions\CepLookupUnavailableException;
 use App\Domain\Exceptions\CepNotFoundException;
 use App\Domain\Repositories\CarrierCredentialRepository;
@@ -28,53 +29,119 @@ class CreateQuotationUseCase
     ) {}
 
     /**
-     * @param  array{nf_number:string, sender_cnpj:string, receiver_cnpj:string, origin_cep:string, destination_cep:string, weight:float|int|string, boxes:int|string, volume:float|int|string, cargo_value:float|int|string}  $data
+     * @param  array<string, mixed>  $data
      *
      * @throws CepNotFoundException
      * @throws CepLookupUnavailableException
      */
     public function execute(string $companyId, string $userId, array $data): Quotation
     {
-        $originCity = $this->engine->cepToCity($data['origin_cep']);
-        $destCity = $this->engine->cepToCity($data['destination_cep']);
+        $originCity = $this->engine->cepToCity((string) $data['origin_cep']);
+        $destCity = $this->engine->cepToCity((string) $data['destination_cep']);
+
+        $cubageFactor = (float) config('quotation.cubage_factor', 300);
+        $items = [];
+        $itemWeight = 0.0;
+        $itemVolume = 0.0;
+        $itemValue = 0.0;
+        $itemBoxes = 0;
+
+        foreach (($data['items'] ?? []) as $row) {
+            $quantity = (float) ($row['quantity'] ?? 1);
+            $unitValue = (float) ($row['unit_value'] ?? 0);
+            $unitWeight = (float) ($row['weight'] ?? 0);
+            $unitVolume = (float) ($row['volume'] ?? 0);
+            $width = isset($row['width']) && $row['width'] !== '' ? (float) $row['width'] : null;
+            $height = isset($row['height']) && $row['height'] !== '' ? (float) $row['height'] : null;
+            $depth = isset($row['depth']) && $row['depth'] !== '' ? (float) $row['depth'] : null;
+
+            if ($unitVolume <= 0 && $width !== null && $height !== null && $depth !== null) {
+                $unitVolume = $width * $height * $depth;
+            }
+
+            $itemCubage = round($unitVolume * $quantity * $cubageFactor, 3);
+
+            $items[] = new QuotationItem(
+                id: null,
+                description: trim((string) ($row['description'] ?? 'Carga')),
+                productCode: isset($row['product_code']) && trim((string) $row['product_code']) !== ''
+                    ? trim((string) $row['product_code']) : null,
+                productClass: isset($row['product_class']) && trim((string) $row['product_class']) !== ''
+                    ? trim((string) $row['product_class']) : null,
+                quantity: $quantity,
+                unitValue: $unitValue,
+                weight: $unitWeight,
+                volume: $unitVolume,
+                width: $width,
+                height: $height,
+                depth: $depth,
+                cubageWeight: $itemCubage,
+                notes: isset($row['notes']) && trim((string) $row['notes']) !== ''
+                    ? trim((string) $row['notes']) : null,
+            );
+
+            $itemWeight += $quantity * $unitWeight;
+            $itemVolume += $quantity * $unitVolume;
+            $itemValue += $quantity * $unitValue;
+            $itemBoxes += (int) ceil($quantity);
+        }
+
+        $hasItems = $items !== [];
+        $weight = $hasItems ? round($itemWeight, 2) : (float) $data['weight'];
+        $boxes = $hasItems ? max(1, $itemBoxes) : (int) $data['boxes'];
+        $volume = $hasItems ? round($itemVolume, 3) : (float) $data['volume'];
+        $cargoValue = $hasItems ? round($itemValue, 2) : (float) $data['cargo_value'];
+        $cubageWeight = round($volume * $cubageFactor, 2);
+        // O cubo só entra no preço quando a cotação veio de itens com
+        // dimensões; cotações antigas continuam usando o peso informado.
+        $billableWeight = $hasItems ? max($weight, $cubageWeight) : $weight;
 
         $quotation = Quotation::create(
             id: Str::orderedUuid()->toString(),
             companyId: $companyId, userId: $userId,
-            nfNumber: $data['nf_number'],
-            senderCnpj: $data['sender_cnpj'],
-            receiverCnpj: $data['receiver_cnpj'],
-            originCep: $data['origin_cep'],
-            destinationCep: $data['destination_cep'],
+            nfNumber: (string) $data['nf_number'],
+            senderCnpj: (string) $data['sender_cnpj'],
+            receiverCnpj: (string) $data['receiver_cnpj'],
+            originCep: (string) $data['origin_cep'],
+            destinationCep: (string) $data['destination_cep'],
             originCity: $originCity[0],
             destinationCity: $destCity[0],
             destinationState: $destCity[1],
-            weight: (float) $data['weight'],
-            boxes: (int) $data['boxes'],
-            volume: (float) $data['volume'],
-            cargoValue: (float) $data['cargo_value'],
+            weight: $weight,
+            boxes: $boxes,
+            volume: $volume,
+            cargoValue: $cargoValue,
             validUntil: now()->addDays(7)->format('Y-m-d'),
+            quoteNumber: $this->nextQuoteNumber($companyId),
+            collectionDate: $data['collection_date'] ?? null,
+            modal: $data['modal'] ?? null,
+            operationType: $data['operation_type'] ?? null,
+            freightCondition: $data['freight_condition'] ?? null,
+            originStreet: $data['origin_street'] ?? null,
+            originNumber: $data['origin_number'] ?? null,
+            originComplement: $data['origin_complement'] ?? null,
+            originDistrict: $data['origin_district'] ?? null,
+            destinationStreet: $data['destination_street'] ?? null,
+            destinationNumber: $data['destination_number'] ?? null,
+            destinationComplement: $data['destination_complement'] ?? null,
+            destinationDistrict: $data['destination_district'] ?? null,
+            cubageFactor: $cubageFactor,
+            cubageWeight: $cubageWeight,
+            billableWeight: $billableWeight,
+            items: $items,
         );
 
         $results = $this->engine->process($quotation);
-
-        $quotation = new Quotation(
-            id: $quotation->id, companyId: $quotation->companyId,
-            userId: $quotation->userId,
-            nfNumber: $quotation->nfNumber, senderCnpj: $quotation->senderCnpj,
-            receiverCnpj: $quotation->receiverCnpj,
-            originCep: $quotation->originCep, destinationCep: $quotation->destinationCep,
-            originCity: $quotation->originCity, destinationCity: $quotation->destinationCity,
-            destinationState: $quotation->destinationState,
-            weight: $quotation->weight, boxes: $quotation->boxes,
-            volume: $quotation->volume, cargoValue: $quotation->cargoValue,
-            status: $quotation->status, results: $results,
-            validUntil: $quotation->validUntil,
-            createdAt: $quotation->createdAt,
-            updatedAt: now()->toIso8601String(),
-        );
+        $quotation = $quotation->withResults($results, now()->toIso8601String());
 
         $this->repository->save($quotation);
+        $quotation = $this->repository->findById($quotation->id) ?? $quotation;
+        // Recarrega para obter os IDs dos itens, mas mantém os flags de
+        // melhor preço/prazo/custo-benefício calculados pelo motor no retorno.
+        $quotation = $quotation->withResults(
+            $this->engine->rankResults($quotation->results),
+            now()->toIso8601String(),
+        );
 
         // As tabelas locais já responderam (são consulta em banco). As APIs vão
         // para a fila: cada transportadora num job próprio, aparecendo na tela
@@ -82,6 +149,18 @@ class CreateQuotationUseCase
         $this->dispatchCarrierQuotes($companyId, $quotation->id);
 
         return $quotation;
+    }
+
+    private function nextQuoteNumber(string $companyId): string
+    {
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $candidate = 'COT-'.now()->format('Ymd').'-'.strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
+            if (! $this->repository->existsByQuoteNumber($companyId, $candidate)) {
+                return $candidate;
+            }
+        }
+
+        return 'COT-'.now()->format('YmdHis');
     }
 
     private function dispatchCarrierQuotes(string $companyId, string $quotationId): void

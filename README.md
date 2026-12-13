@@ -169,6 +169,25 @@ atrasa nem derruba as demais, e cada resultado aparece assim que chega.
 | `indisponivel` | falha da transportadora (timeout, 5xx, limite) |
 | `erro` | falha nossa ou de configuração |
 
+### Cotação completa
+
+A tela de nova cotação aceita o fluxo completo de uma PME:
+
+- endereço de coleta e entrega (logradouro, número, complemento, bairro), além
+  do CEP;
+- data prevista de coleta, modal, tipo de operação e condição CIF/FOB;
+- vários itens de carga, cada um com quantidade, valor unitário, peso e
+  dimensões (largura, altura, profundidade);
+- volume total, peso cubado (`volume × 300 kg/m³`) e peso faturável (o maior
+  entre o peso real e o cubado);
+- número legível `COT-AAAAMMDD-XXXXXX` por empresa.
+
+A cubagem entra no motor **somente quando a cotação tem itens com dimensões**.
+Cotações antigas ou sem itens continuam usando o peso informado. O fator é
+configurável por `QUOTATION_CUBAGE_FACTOR` (padrão 300 kg/m³). O XML da NF-e
+preenche CEPs, endereços e totais; os itens detalhados podem ser adicionados
+manualmente.
+
 ### Adicionar uma transportadora nova
 
 1. Criar o adaptador em `app/Infrastructure/Gateways/`, implementando `CarrierGateway`
@@ -577,7 +596,7 @@ docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_t
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
 
-A suíte tem **310 testes** (unitário, feature, arquitetura), todos rodando em
+A suíte tem **315 testes** (unitário, feature, arquitetura), todos rodando em
 PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
 `postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
 `postgres-data` é inicializado. Se ele faltar, crie à mão:

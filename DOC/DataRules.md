@@ -17,6 +17,7 @@ erDiagram
     freight_tables ||--o{ freight_table_fees : "freight_table_id"
 
     quotations ||--o{ quotation_results : "quotation_id"
+    quotations ||--o{ quotation_items : "quotation_id"
     quotation_results }o--|| carriers : "carrier_id"
 
     contracts }o--|| quotations : "quotation_id"
@@ -398,6 +399,7 @@ Cotações de frete geradas pelo sistema.
 | `id` | UUID | N | Chave primária |
 | `company_id` | UUID | N | FK → `companies.id` |
 | `user_id` | UUID | N | FK → `users.id` |
+| `quote_number` | VARCHAR(30) | S | Número legível `COT-AAAAMMDD-XXXXXX`; único por empresa |
 | `nf_number` | VARCHAR(20) | N | Número da Nota Fiscal |
 | `sender_cnpj` | VARCHAR(18) | N | CNPJ do remetente |
 | `receiver_cnpj` | VARCHAR(18) | N | CNPJ do destinatário |
@@ -406,12 +408,25 @@ Cotações de frete geradas pelo sistema.
 | `origin_city` | VARCHAR | N | Cidade de origem (resolvida do CEP) |
 | `destination_city` | VARCHAR | N | Cidade de destino (resolvida do CEP) |
 | `destination_state` | VARCHAR(2) | N | Estado de destino |
-| `weight` | DECIMAL(8,2) | N | Peso em kg |
+| `collection_date` | DATE | S | Data prevista de coleta |
+| `modal` | VARCHAR(10) | S | `rod`, `aer`, `flu`, `fer` |
+| `operation_type` | VARCHAR(20) | S | `remessa`, `recebimento`, `transferencia`, `cotacao`, `ecommerce`, `outros` |
+| `freight_condition` | VARCHAR(3) | S | `CIF` ou `FOB` |
+| `origin_street` / `origin_number` / `origin_complement` / `origin_district` | VARCHAR | S | Endereço de coleta |
+| `destination_street` / `destination_number` / `destination_complement` / `destination_district` | VARCHAR | S | Endereço de entrega |
+| `weight` | DECIMAL(8,2) | N | Peso real em kg |
 | `boxes` | INT | N | Número de volumes |
 | `volume` | DECIMAL(8,3) | N | Volume em m³ |
 | `cargo_value` | DECIMAL(10,2) | N | Valor da mercadoria |
+| `cubage_factor` | DECIMAL(8,2) | N | Fator kg/m³ (default 300) |
+| `cubage_weight` | DECIMAL(10,2) | S | Volume × fator |
+| `billable_weight` | DECIMAL(10,2) | S | Maior entre peso real e cubado; usado pelo motor |
 | `status` | VARCHAR(20) | N | `VALIDA`, `CONTRATADA`, `EXPIRADA`, `CANCELADA` |
 | `valid_until` | DATE | N | Validade de 7 dias a partir da criação |
+
+**Único:** `(company_id, quote_number)` — cotações antigas podem ter
+`quote_number` nulo. **Cubagem:** quando há itens com dimensões, o motor usa
+`billable_weight`; cotações sem itens usam o peso informado.
 
 **Limites:** os das colunas — `weight` até 999.999,99, `volume` até 99.999,999,
 `cargo_value` até 99.999.999,99 e `boxes` até 100.000 (constantes em
@@ -422,6 +437,30 @@ PostgreSQL recusaria (antes, erro 500).
 ```
 VALIDA (7 dias) → CONTRATADA / EXPIRADA / CANCELADA
 ```
+
+---
+
+## Tabela: `quotation_items`
+
+Itens detalhados da carga (opcionais; substituem os totais informados).
+
+| Coluna | Tipo | Null | Descrição |
+|--------|------|------|-----------|
+| `id` | UUID | N | Chave primária |
+| `quotation_id` | UUID | N | FK → `quotations.id` (cascade) |
+| `description` | VARCHAR | N | Descrição do item |
+| `product_code` | VARCHAR | S | Código do produto |
+| `product_class` | VARCHAR | S | Classe do produto |
+| `quantity` | DECIMAL(10,3) | N | Quantidade |
+| `unit_value` | DECIMAL(12,2) | N | Valor unitário |
+| `weight` | DECIMAL(10,3) | N | Peso unitário em kg |
+| `volume` | DECIMAL(10,4) | N | Volume unitário em m³ |
+| `width` / `height` / `depth` | DECIMAL(8,3) | S | Dimensões em metros |
+| `cubage_weight` | DECIMAL(10,3) | N | Volume × quantidade × fator |
+| `notes` | TEXT | S | Observação |
+
+O volume unitário é calculado por `largura × altura × profundidade` quando as
+três dimensões são informadas; caso contrário, usa o `volume` enviado.
 
 ---
 

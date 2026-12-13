@@ -62,7 +62,7 @@ class QuotationEngine implements QuotationEngineService
                 continue;
             }
 
-            $weightRange = $this->rangeFor($route['weightRanges'], $quotation->weight);
+            $weightRange = $this->rangeFor($route['weightRanges'], $quotation->billableWeightValue());
 
             $freightValue = $weightRange ? $weightRange['value'] : 0;
             $deadline = $weightRange ? $weightRange['deadline'] : ($route['deadline'] ?? 1);

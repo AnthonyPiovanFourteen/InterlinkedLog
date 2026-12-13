@@ -34,15 +34,53 @@ interface ResultItem {
 
 interface QuotationDetail {
   id: string;
+  quote_number: string | null;
   nf_number: string;
   origin_city: string;
   destination_city: string;
   destination_state: string;
+  collection_date: string | null;
+  modal: string | null;
+  operation_type: string | null;
+  freight_condition: string | null;
+  origin_street: string | null;
+  origin_number: string | null;
+  destination_street: string | null;
+  destination_number: string | null;
   weight: number;
+  volume: number;
+  billable_weight: number;
+  cubage_weight: number;
   cargo_value: number;
   status: string;
   valid_until: string;
+  items: { id: string; description: string; quantity: number }[];
   results: ResultItem[];
+}
+
+function fmtDay(value: string | null): string {
+  if (!value) return "—";
+  const [year, month, day] = value.split("-");
+  return year && month && day ? `${day}/${month}/${year}` : value;
+}
+
+function modalLabel(value: string | null): string {
+  return (
+    { rod: "Rodoviário", aer: "Aéreo", flu: "Fluvial", fer: "Ferroviário" }[value ?? ""] ?? "—"
+  );
+}
+
+function operationLabel(value: string | null): string {
+  return (
+    {
+      remessa: "Remessa",
+      recebimento: "Recebimento",
+      transferencia: "Transferência",
+      cotacao: "Cotação",
+      ecommerce: "E-commerce",
+      outros: "Outros",
+    }[value ?? ""] ?? "—"
+  );
 }
 
 export const Route = createFileRoute("/cotacoes/resultado")({
@@ -98,7 +136,7 @@ function Resultado() {
     <div className="space-y-5">
       <PageHeader
         title="Resultado da Cotação"
-        subtitle={`NF ${data.nf_number} · ${data.origin_city} → ${data.destination_city}, ${data.destination_state} · ${data.weight}kg · ${fmtCurr(data.cargo_value)}`}
+        subtitle={`${data.quote_number ?? "Cotação"} · NF ${data.nf_number} · ${data.origin_city} → ${data.destination_city}, ${data.destination_state} · ${data.billable_weight}kg faturáveis · ${fmtCurr(data.cargo_value)}`}
         actions={
           <div className="flex items-center gap-2">
             {!isContractable && <StatusBadge status={statusLabel[data.status] ?? data.status} />}
@@ -118,6 +156,31 @@ function Resultado() {
           e não aceita novas contratações.
         </div>
       )}
+
+      <Card className="border-border/70 shadow-none">
+        <CardContent className="grid gap-3 p-4 text-sm sm:grid-cols-3 lg:grid-cols-6">
+          <Detail label="Coleta" value={fmtDay(data.collection_date)} />
+          <Detail label="Modal" value={modalLabel(data.modal)} />
+          <Detail label="Operação" value={operationLabel(data.operation_type)} />
+          <Detail label="Condição" value={data.freight_condition ?? "—"} />
+          <Detail label="Peso cubado" value={`${data.cubage_weight} kg`} />
+          <Detail label="Itens" value={String(data.items?.length ?? 0)} />
+          <Detail
+            label="Endereço de coleta"
+            value={
+              data.origin_street ? `${data.origin_street}, ${data.origin_number ?? "s/n"}` : "—"
+            }
+          />
+          <Detail
+            label="Endereço de entrega"
+            value={
+              data.destination_street
+                ? `${data.destination_street}, ${data.destination_number ?? "s/n"}`
+                : "—"
+            }
+          />
+        </CardContent>
+      </Card>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <HighlightCard
@@ -206,6 +269,15 @@ function Resultado() {
           </Table>
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className="font-medium">{value}</div>
     </div>
   );
 }

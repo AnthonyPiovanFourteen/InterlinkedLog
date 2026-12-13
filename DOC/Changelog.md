@@ -10,6 +10,24 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Cotação completa (Fase 2.1)
+
+*2026-12-13*
+
+- A cotação passou a aceitar **endereço completo** de coleta/entrega, data
+  prevista de coleta, modal, tipo de operação e condição CIF/FOB.
+- **Itens de carga** com quantidade, valor unitário, peso e dimensões
+  (largura/altura/profundidade). O volume é calculado das dimensões quando
+  elas existem; o peso cubado usa `volume × QUOTATION_CUBAGE_FACTOR`
+  (padrão 300 kg/m³) e o peso faturável é o maior entre real e cubado.
+- A cubagem entra no motor **somente quando há itens dimensionados**;
+  cotações antigas ou sem itens continuam usando o peso informado.
+- Novo `quote_number` legível (`COT-AAAAMMDD-XXXXXX`) por empresa, com índice
+  único; o XML da NF-e agora também preenche os endereços.
+- 5 novos testes de cotação completa; suíte em **315** testes.
+
+---
+
 ## Faturas de frete (contas a pagar)
 
 *2026-12-13*
