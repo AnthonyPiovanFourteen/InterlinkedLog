@@ -129,6 +129,17 @@ class Quotation
         );
     }
 
+    /**
+     * Status de fato: a cotação vale até o fim do dia de valid_until e depois
+     * expira sozinha, sem depender de um job ter rodado. $today em Y-m-d.
+     */
+    public static function statusOn(string $status, string $validUntil, string $today): string
+    {
+        return $status === self::STATUS_VALID && substr($validUntil, 0, 10) < $today
+            ? self::STATUS_EXPIRED
+            : $status;
+    }
+
     /** Peso que o motor usa: cubado quando informado, senão o peso real. */
     public function billableWeightValue(): float
     {

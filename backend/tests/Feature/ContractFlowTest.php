@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Contract;
+use Illuminate\Support\Carbon;
 
 class ContractFlowTest extends ApiTestCase
 {
@@ -41,7 +42,25 @@ class ContractFlowTest extends ApiTestCase
         $this->assertCount(1, $events);
         $this->assertSame('Coleta Agendada', $events[0]['title']);
         $this->assertSame('Contratação confirmada', $events[0]['observation']);
-        $this->assertSame(now()->format('Y-m-d'), $events[0]['date']);
+        $this->assertSame(now('America/Sao_Paulo')->format('Y-m-d'), $events[0]['date']);
+    }
+
+    public function test_tracking_event_uses_brazil_wall_clock_at_night(): void
+    {
+        // 01:30 em UTC ainda é 22:30 do dia anterior em Brasília: o evento sai
+        // com a data e a hora de Brasília.
+        $utc = Carbon::today('UTC')->setTime(1, 30);
+        $this->travelTo($utc);
+        $quotation = $this->createQuotation();
+
+        $contractId = $this->postJson('/api/v1/contracts', [
+            'quotation_id' => $quotation['id'],
+            'carrier_id' => $quotation['results'][0]['carrier_id'],
+        ], $this->authHeaders())->assertStatus(201)->json('data.id');
+
+        $event = $this->getJson('/api/v1/tracking/'.$contractId, $this->authHeaders())->json('data.0');
+        $this->assertSame($utc->copy()->subDay()->toDateString(), $event['date']);
+        $this->assertStringStartsWith('22:30', $event['time']);
     }
 
     public function test_contract_with_quotation_from_another_tenant_returns_404(): void

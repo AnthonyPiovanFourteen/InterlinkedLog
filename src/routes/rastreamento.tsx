@@ -42,6 +42,7 @@ import {
 } from "@/lib/tracking";
 import { duration, ease } from "@/shared/motion";
 import { isLate } from "@/lib/attention";
+import { localDateISO } from "@/lib/invoices";
 
 type Filter = "all" | "andamento" | "atrasadas" | "entregue" | "ocorrencia";
 
@@ -521,7 +522,8 @@ function AddEventForm({
     mutationFn: () =>
       api.post(`/tracking/${contractId}/events`, {
         title: title.trim(),
-        date: new Date().toISOString().slice(0, 10),
+        // Data e hora locais: toISOString() daria o dia seguinte depois das 21h.
+        date: localDateISO(),
         time: new Date().toTimeString().slice(0, 5),
         observation: obs,
       }),

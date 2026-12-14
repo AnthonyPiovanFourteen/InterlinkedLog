@@ -2,6 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Domain\Repositories\ContractRepository;
+use App\Domain\Repositories\QuotationRepository;
+use Illuminate\Support\Carbon;
+
 class ContractPdfTest extends ApiTestCase
 {
     private function contractId(): string
@@ -12,6 +16,26 @@ class ContractPdfTest extends ApiTestCase
             'quotation_id' => $quotation['id'],
             'carrier_id' => $quotation['results'][0]['carrier_id'],
         ], $this->authHeaders())->json('data.id');
+    }
+
+    public function test_pdf_dates_match_the_pickup_number_at_night(): void
+    {
+        // 01:30 UTC = 22:30 do dia anterior em Brasília: número, data da
+        // solicitação e "gerado em" têm que contar o mesmo dia.
+        $this->travelTo(Carbon::today('UTC')->setTime(1, 30));
+        $brazil = now('America/Sao_Paulo');
+
+        $contract = app(ContractRepository::class)->findById($this->contractId());
+        $html = view('pdf.solicitacao-coleta', [
+            'contract' => $contract,
+            'quotation' => app(QuotationRepository::class)->findById($contract->quotationId),
+            'cte_number' => 'Aguardando Transportadora',
+        ])->render();
+
+        $this->assertStringContainsString('Nº SC-'.$brazil->format('Ymd').'-', $html);
+        $this->assertStringContainsString('Data da Solicitação: '.$brazil->format('d/m/Y'), $html);
+        $this->assertStringContainsString('Validade: '.$brazil->copy()->addDays(7)->format('d/m/Y'), $html);
+        $this->assertStringContainsString('Gerado em: '.$brazil->format('d/m/Y').' às 22:30', $html);
     }
 
     public function test_pdf_is_generated_with_the_logo(): void

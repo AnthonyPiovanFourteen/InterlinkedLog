@@ -91,7 +91,12 @@ function Resultado() {
       void queryClient.invalidateQueries({ queryKey: ["contracts"] });
       void queryClient.invalidateQueries({ queryKey: ["quotations"] });
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error) => {
+      toast.error(err.message);
+      // Recusou porque a cotação mudou (expirou, foi contratada em outra aba):
+      // recarrega para o status novo fechar o "Confirmar".
+      void queryClient.invalidateQueries({ queryKey: ["quotation", id] });
+    },
   });
 
   if (isLoading)

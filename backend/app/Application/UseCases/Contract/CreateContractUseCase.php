@@ -59,7 +59,7 @@ class CreateContractUseCase
 
             $contract = Contract::fromQuotation(
                 id: Str::orderedUuid()->toString(),
-                documentNumber: 'SC-'.date('Ymd').'-'.str_pad((string) rand(1, 9999), 4, '0', STR_PAD_LEFT),
+                documentNumber: 'SC-'.now(config('app.local_timezone'))->format('Ymd').'-'.str_pad((string) rand(1, 9999), 4, '0', STR_PAD_LEFT),
                 companyId: $companyId,
                 quotationId: $quotation->id,
                 nfNumber: $quotation->nfNumber,
@@ -88,8 +88,8 @@ class CreateContractUseCase
                 id: Str::orderedUuid()->toString(),
                 contractId: $contract->id,
                 title: 'Coleta Agendada',
-                date: now()->format('Y-m-d'),
-                time: now()->format('H:i'),
+                date: now(config('app.local_timezone'))->format('Y-m-d'),
+                time: now(config('app.local_timezone'))->format('H:i'),
                 observation: 'Contratação confirmada',
             );
             $this->trackingRepository->save($event);

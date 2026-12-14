@@ -78,7 +78,9 @@ export function OfferList({
       <LayoutGroup>
         <ul className="space-y-2.5">
           {sorted.map((o) => {
-            const isConfirming = confirming === o.carrier_id;
+            // Fecha sozinho quando a cotação deixa de aceitar contratação (acabou
+            // de ser contratada ou expirou): senão o "Confirmar" ficava na tela.
+            const isConfirming = contractable && confirming === o.carrier_id;
             const isContracted = contractedCarrierId === o.carrier_id;
             const isPending = pendingCarrierId === o.carrier_id;
             const isOpen = expanded === o.carrier_id;

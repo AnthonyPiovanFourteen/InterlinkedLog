@@ -45,8 +45,8 @@
   </div>
 
   <div class="meta">
-    Data da Solicitação: {{ \Carbon\Carbon::parse($contract->createdAt)->format('d/m/Y') }} &nbsp;|&nbsp;
-    Validade: {{ \Carbon\Carbon::parse($contract->createdAt)->addDays(7)->format('d/m/Y') }}
+    Data da Solicitação: {{ \Carbon\Carbon::parse($contract->createdAt)->setTimezone(config('app.local_timezone'))->format('d/m/Y') }} &nbsp;|&nbsp;
+    Validade: {{ \Carbon\Carbon::parse($contract->createdAt)->setTimezone(config('app.local_timezone'))->addDays(7)->format('d/m/Y') }}
   </div>
 
   <div class="section">
@@ -123,7 +123,7 @@
   <div class="footer">
     Documento gerado automaticamente pelo InterlinkedLog &nbsp;|&nbsp;
     Esta solicitação tem validade de 7 dias a partir da emissão &nbsp;|&nbsp;
-    Gerado em: {{ \Carbon\Carbon::now()->format('d/m/Y \à\s H:i') }}
+    Gerado em: {{ \Carbon\Carbon::now(config('app.local_timezone'))->format('d/m/Y \à\s H:i') }}
   </div>
 </body>
 </html>
