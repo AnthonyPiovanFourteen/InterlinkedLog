@@ -29,7 +29,8 @@ docker compose exec -T postgres sh -c \
     'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM cache WHERE key ~ '"'"'^laravel_cache_[0-9a-f]{32}(:timer)?$'"'"';"' > /dev/null 2>&1
 
 echo "--- E2E via :3000 ---"
-LOGIN=$(curl -s -X POST "$BASE/login" -H "Content-Type: application/json" \
+COOKIE_JAR=$(mktemp)
+LOGIN=$(curl -s -c "$COOKIE_JAR" -X POST "$BASE/login" -H "Content-Type: application/json" \
     -d '{"email":"admin@interlinked.io","password":"admin123"}')
 TOKEN=$(echo "$LOGIN" | python3 -c "
 import sys,json
@@ -39,6 +40,10 @@ except Exception:
     print('')
 ")
 if [ -n "$TOKEN" ]; then ok "login"; else fail "login" "$LOGIN"; fi
+
+ME=$(curl -s -b "$COOKIE_JAR" -o /dev/null -w "%{http_code}" "$BASE/me")
+if [ "$ME" = "200" ]; then ok "cookie httpOnly via :3000"; else fail "cookie httpOnly" "esperado 200, veio $ME"; fi
+rm -f "$COOKIE_JAR"
 
 Q=$(curl -s -X POST "$BASE/quotations" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
     -d '{"nf_number":"INT001","sender_cnpj":"12.345.678/0001-99","receiver_cnpj":"98.765.432/0001-88","origin_cep":"01000-000","destination_cep":"86020-000","weight":45,"boxes":10,"volume":0.15,"cargo_value":5000}')

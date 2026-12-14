@@ -101,7 +101,17 @@ const server = createServer(async (req, res) => {
         body: ["GET", "HEAD"].includes(req.method) ? undefined : req,
         redirect: "manual",
       });
-      res.writeHead(upstream.status, Object.fromEntries(upstream.headers));
+      // O Headers do Node combina múltiplos Set-Cookie numa string; usar
+      // getSetCookie() preserva auth_token e csrf_token separados. Sem isso,
+      // o navegador perde o cookie httpOnly atrás do proxy.
+      const responseHeaders = Object.fromEntries(upstream.headers);
+      const setCookies = typeof upstream.headers.getSetCookie === "function"
+        ? upstream.headers.getSetCookie()
+        : [];
+      if (setCookies.length > 0) {
+        responseHeaders["set-cookie"] = setCookies;
+      }
+      res.writeHead(upstream.status, responseHeaders);
       res.end(Buffer.from(await upstream.arrayBuffer()));
     } catch {
       res.writeHead(502, { "content-type": "text/plain" });
