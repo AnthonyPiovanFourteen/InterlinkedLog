@@ -15,6 +15,25 @@ use Illuminate\Database\Query\Grammars\PostgresGrammar;
  */
 class TextMatch
 {
+    /**
+     * Normaliza para comparação em PHP: sem acento, minúsculo e com espaços
+     * colapsados. A mesma ideia do `immutable_unaccent` no SQL.
+     */
+    public static function normalize(?string $value): string
+    {
+        $value = mb_strtolower(trim((string) $value));
+        $value = strtr($value, [
+            'á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a', 'å' => 'a',
+            'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e',
+            'í' => 'i', 'ì' => 'i', 'î' => 'i', 'ï' => 'i',
+            'ó' => 'o', 'ò' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o',
+            'ú' => 'u', 'ù' => 'u', 'û' => 'u', 'ü' => 'u',
+            'ç' => 'c', 'ñ' => 'n',
+        ]);
+
+        return preg_replace('/\s+/', ' ', $value) ?? $value;
+    }
+
     /** Igualdade: "Marilia" casa com "Marília", "sao paulo" com "São Paulo". */
     public static function equals(EloquentBuilder|QueryBuilder $query, string $column, string $value): EloquentBuilder|QueryBuilder
     {

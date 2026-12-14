@@ -10,6 +10,30 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Regras comerciais e notificações (Fase 4.6)
+
+*2026-12-13*
+
+- **Frete mínimo:** não é regra do sistema. Taxas legadas `frete_minimo` e
+  `cubagem` são ignoradas; a cubagem entra pelo peso faturável (maior entre real
+  e cubado, fator 300).
+- **Acentos:** o motor normaliza cidade em PHP, então “Marilia” casa com
+  “Marília”.
+- **Validade da cotação por empresa:** `quotation_validity_days` (1–90, padrão
+  7), configurável em Atendimento → Configuração → Cotações; novas cotações usam
+  o valor, as antigas mantêm o prazo original.
+- **Notificações:** o sino é sempre gravado; a matriz controla só o e-mail.
+  Padrão de e-mail: ENTREGA/ATRASO/POD ligados, RASTREIO desligado. Vários
+  destinatários separados por vírgula.
+- **POD e faturas:** o pagamento exige contrato com POD; sem comprovante → 422
+  com a NF pendente. O detalhe da fatura expõe `contract_has_pod`.
+- **Decisões registradas:** sem expurgo de dados; backup apenas local por
+  enquanto; Gmail como provedor de e-mail; modelo Gemini 3.5 Flash Lite com
+  reserva OpenRouter.
+- 8 testes novos; suíte em **362** testes.
+
+---
+
 ## Redundância de provedor de IA (Fase 4.5)
 
 *2026-12-13*

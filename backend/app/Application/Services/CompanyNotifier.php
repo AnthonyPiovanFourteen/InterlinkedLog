@@ -29,24 +29,21 @@ class CompanyNotifier
         string $title,
         ?string $body = null,
         ?string $contractId = null,
-    ): ?AppNotification {
+    ): AppNotification {
         $preferences = $this->preferences->findByCompany($companyId)
             ?? NotificationPreferences::defaults($companyId);
 
-        $notification = null;
-        if ($preferences->inAppEnabled($type)) {
-            $notification = new AppNotification(
-                id: Str::orderedUuid()->toString(),
-                companyId: $companyId,
-                contractId: $contractId,
-                type: $type,
-                title: $title,
-                body: $body,
-                readAt: null,
-            );
-
-            $this->notifications->save($notification);
-        }
+        // O sino é sempre gravado; as preferências controlam só o e-mail.
+        $notification = new AppNotification(
+            id: Str::orderedUuid()->toString(),
+            companyId: $companyId,
+            contractId: $contractId,
+            type: $type,
+            title: $title,
+            body: $body,
+            readAt: null,
+        );
+        $this->notifications->save($notification);
 
         $company = $this->companies->findById($companyId);
         if ($company?->notificationEmail && $preferences->emailEnabled($type)) {

@@ -198,6 +198,37 @@ class QuotationEngineTest extends TestCase
         $this->assertSame(2, $results[0]['deadline']);
     }
 
+    public function test_city_match_ignores_accents(): void
+    {
+        $engine = $this->engine(
+            [$this->carrier('carrier-1', 'Braspress')],
+            $this->table([$this->route('Marília')]),
+        );
+
+        $results = $engine->process($this->quotation('Marilia'));
+
+        $this->assertCount(1, $results);
+        $this->assertSame('carrier-1', $results[0]['carrier_id']);
+    }
+
+    public function test_freight_minimum_and_cubage_fees_are_ignored(): void
+    {
+        $engine = $this->engine(
+            [$this->carrier('carrier-1', 'Braspress')],
+            $this->table([$this->route()], [
+                ['type' => 'frete_minimo', 'value' => 50, 'percentage' => 0],
+                ['type' => 'cubagem', 'value' => 300, 'percentage' => 0],
+                ['type' => 'despacho', 'value' => 25, 'percentage' => 0],
+            ]),
+        );
+
+        $results = $engine->process($this->quotation());
+
+        $this->assertSame(25.0, $results[0]['fees']);
+        $this->assertCount(1, $results[0]['fees_breakdown']);
+        $this->assertSame('despacho', $results[0]['fees_breakdown'][0]['type']);
+    }
+
     public function test_rank_flags_best_price_deadline_and_cost_benefit(): void
     {
         $carriers = [

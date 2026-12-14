@@ -9,6 +9,7 @@ use App\Domain\Repositories\CarrierRepository;
 use App\Domain\Repositories\FreightTableRepository;
 use App\Domain\Services\CepLookupService;
 use App\Domain\Services\QuotationEngineService;
+use App\Infrastructure\Persistence\TextMatch;
 
 class QuotationEngine implements QuotationEngineService
 {
@@ -52,7 +53,7 @@ class QuotationEngine implements QuotationEngineService
 
             $route = null;
             foreach ($table->routes as $r) {
-                if (mb_strtolower($r['city']) === mb_strtolower($quotation->destinationCity)) {
+                if (TextMatch::normalize($r['city']) === TextMatch::normalize($quotation->destinationCity)) {
                     $route = $r;
                     break;
                 }
@@ -115,12 +116,15 @@ class QuotationEngine implements QuotationEngineService
 
     private function calculateFees(array $fees, float $cargoValue): float
     {
-        // frete_minimo e cubagem são tratados como taxas fixas (R$ 50,00 e
-        // R$ 300,00 no seed — cerca de metade do total de taxas). A semântica
-        // provável é, respectivamente, piso sobre o valor do frete e fator de
-        // cubagem sobre o peso. Aguarda decisão de negócio; não alterar o cálculo.
+        // `frete_minimo` e `cubagem` não são taxas: o mínimo é regra da
+        // transportadora (fora do sistema) e a cubagem já entra no peso
+        // faturável. Tabelas antigas podem ter essas linhas; elas são ignoradas.
         $total = 0.0;
         foreach ($fees as $fee) {
+            if ($this->ignoredFee((string) ($fee['type'] ?? ''))) {
+                continue;
+            }
+
             if (! empty($fee['percentage'])) {
                 $total += $cargoValue * ($fee['percentage'] / 100);
             } else {
@@ -135,6 +139,10 @@ class QuotationEngine implements QuotationEngineService
     {
         $breakdown = [];
         foreach ($fees as $fee) {
+            if ($this->ignoredFee((string) ($fee['type'] ?? ''))) {
+                continue;
+            }
+
             if (! empty($fee['percentage'])) {
                 $amount = $cargoValue * ($fee['percentage'] / 100);
             } else {
@@ -147,6 +155,14 @@ class QuotationEngine implements QuotationEngineService
         }
 
         return $breakdown;
+    }
+
+    /** Taxas legadas que não devem ser cobradas nem exibidas. */
+    private function ignoredFee(string $type): bool
+    {
+        $normalized = str_replace('_', ' ', TextMatch::normalize($type));
+
+        return in_array($normalized, ['frete minimo', 'cubagem'], true);
     }
 
     public function rankResults(array $results): array

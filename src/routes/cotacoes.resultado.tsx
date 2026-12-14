@@ -163,6 +163,7 @@ function Resultado() {
           <Detail label="Modal" value={modalLabel(data.modal)} />
           <Detail label="Operação" value={operationLabel(data.operation_type)} />
           <Detail label="Condição" value={data.freight_condition ?? "—"} />
+          <Detail label="Peso real" value={`${data.weight} kg`} />
           <Detail label="Peso cubado" value={`${data.cubage_weight} kg`} />
           <Detail label="Itens" value={String(data.items?.length ?? 0)} />
           <Detail

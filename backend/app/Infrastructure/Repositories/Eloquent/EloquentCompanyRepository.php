@@ -40,6 +40,7 @@ class EloquentCompanyRepository implements CompanyRepository
                 'cnpj' => $company->cnpj,
                 'type' => $company->plan,
                 'notification_email' => $company->notificationEmail,
+                'quotation_validity_days' => $company->quotationValidityDays,
                 'created_at' => $company->createdAt ?: now(),
                 'updated_at' => $company->updatedAt ?: now(),
             ]
@@ -62,6 +63,7 @@ class EloquentCompanyRepository implements CompanyRepository
             createdAt: $model->created_at?->toIso8601String() ?? '',
             updatedAt: $model->updated_at?->toIso8601String() ?? '',
             notificationEmail: $model->notification_email,
+            quotationValidityDays: (int) ($model->quotation_validity_days ?? 7),
         );
     }
 }

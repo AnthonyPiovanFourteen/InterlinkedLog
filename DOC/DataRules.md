@@ -203,7 +203,8 @@ Empresa raiz de cada tenant.
 | `type` | VARCHAR(50) | N | Tipo da empresa |
 | `phone` | VARCHAR(20) | S | Telefone |
 | `email` | VARCHAR | S | E-mail de contato |
-| `notification_email` | VARCHAR(255) | S | E-mail que recebe os alertas (entrega, ocorrência, atraso e POD). Vazio desliga; o sino in-app continua |
+| `notification_email` | VARCHAR(255) | S | E-mails que recebem os alertas, separados por vírgula. Vazio desliga; o sino continua |
+| `quotation_validity_days` | SMALLINT | N | Validade padrão das novas cotações (1 a 90; default 7) |
 | `city` | VARCHAR | S | Cidade |
 | `uf` | VARCHAR(2) | S | Estado |
 | `webhook_url` | VARCHAR(500) | S | URL do sistema da empresa (integração sistêmica). Só endereço público (HTTPS em produção), conferido ao salvar e no envio |
@@ -591,6 +592,10 @@ Eventos de rastreamento vinculados a contratos.
 **Único:** `(contract_id, external_id)` — é o que permite ao sincronismo e ao
 webhook rodar quantas vezes for sem duplicar evento. O reenvio atualiza os
 dados do evento e **preserva o `id`**.
+
+> **Taxas legadas:** `frete_minimo` e `cubagem` em `freight_table_fees` são
+> ignoradas pelo motor. O frete mínimo é negociado com a transportadora e a
+> cubagem já entra pelo peso faturável (`max(peso real, cubado)`).
 
 ---
 
@@ -980,6 +985,7 @@ Migrations de `2026-12-13` (faturas, cotação completa, documentos fiscais, POD
 | `2026_12_13_000005_create_tracking_webhook_tokens` | `tracking_webhook_tokens` (token de entrada de rastreio por empresa) |
 | `2026_12_13_000006_add_notification_email_to_companies` | `companies.notification_email` (e-mail dos alertas, opcional) |
 | `2026_12_13_000007_create_notification_preferences` | `notification_preferences` (matriz sino/e-mail por tipo, uma linha por empresa) |
+| `2026_12_13_000008_add_quotation_validity_days_to_companies` | `companies.quotation_validity_days` (validade da cotação por empresa) |
 
 ### Comandos
 

@@ -116,6 +116,8 @@ revogado e qualquer requisição com ele devolve `401`.
 | Método | Path | Descrição |
 |--------|------|-----------|
 | GET | `/companies/{id}` | Retorna dados da empresa do usuário autenticado |
+| GET | `/company/settings` | Validade da cotação da empresa |
+| PUT | `/company/settings` | Atualiza a validade (Admin, 1 a 90 dias) |
 
 ---
 
@@ -391,6 +393,11 @@ O `benchmark` é a mediana do que a empresa **efetivamente contratou** em rota
 igual, com peso dentro de ±30%, nos últimos 6 meses. Mediana e não média porque
 um frete atípico distorce.
 
+A **validade** vem de `quotation_validity_days` da empresa (1 a 90, padrão 7) e
+é gravada em `valid_until` na criação. Cotações já criadas mantêm o prazo
+original. Taxas chamadas `frete_minimo` ou `cubagem` são ignoradas: o mínimo é
+negociado com a transportadora e a cubagem já entra no peso faturável.
+
 
 | Método | Path | Auth | Descrição |
 |--------|------|------|-----------|
@@ -648,7 +655,10 @@ contratos precisam ser da transportadora informada e da mesma empresa.
 
 Formas de pagamento: `PIX`, `BOLETO`, `TRANSFERENCIA`, `DINHEIRO`, `OUTRO`.
 Pagamento parcial mantém o status `APROVADA`; quando a soma atinge o valor
-aprovado, vira `PAGA`. Não há integração bancária, ERP ou emissão fiscal.
+aprovado, vira `PAGA`. **Cada item precisa estar vinculado a um contrato com
+POD**: sem comprovante de entrega, o pagamento responde `422` com a NF
+pendente. O detalhe da fatura expõe `contract_has_pod` por item. Não há
+integração bancária, ERP ou emissão fiscal.
 
 ---
 
@@ -715,8 +725,8 @@ Notificações in-app da empresa (entrega, ocorrência, comprovante e atraso).
 | Método | Path | Descrição |
 |--------|------|-----------|
 | GET | `/notifications` | Lista as 50 mais recentes; `?unread=1` filtra não lidas |
-| GET | `/notifications/settings` | E-mail que recebe os alertas (`null` = desligado) |
-| PUT | `/notifications/settings` | Define/limpa o e-mail de alertas (Admin) |
+| GET | `/notifications/settings` | E-mails que recebem os alertas e matriz por tipo |
+| PUT | `/notifications/settings` | Define/limpa e-mails e matriz (Admin) |
 | GET | `/notifications/unread-count` | Contador de não lidas |
 | PATCH | `/notifications/{id}/read` | Marca uma como lida |
 | POST | `/notifications/read-all` | Marca todas como lidas |
@@ -726,28 +736,28 @@ upload de POD e pelo comando `tracking:alerts` (atraso, no máximo uma por
 contrato a cada 24h).
 
 **PUT `/notifications/settings`** recebe
-`{ "notification_email": "alertas@empresa.com", "preferences": { ... } }`;
-`null` ou vazio no e-mail desliga o canal. O e-mail sai pelo `worker`
-(`SendNotificationEmailJob`) com o SMTP do servidor; o sino in-app continua
-conforme a matriz.
+`{ "notification_email": "alertas@empresa.com, financeiro@empresa.com", "preferences": { ... } }`;
+os e-mails são separados por vírgula; `null` ou vazio desliga o canal. O e-mail
+sai pelo `worker` (`SendNotificationEmailJob`) com o SMTP do servidor.
 
-A matriz `preferences` tem uma entrada por tipo (`RASTREIO`, `ENTREGA`,
-`ATRASO`, `POD`), cada uma com `in_app` e `email` (booleanos):
+O **sino é sempre gravado** e não pode ser desligado. A matriz `preferences`
+controla apenas o e-mail, por tipo (`RASTREIO`, `ENTREGA`, `ATRASO`, `POD`):
 
 ```json
 {
-  "notification_email": "alertas@empresa.com",
+  "notification_email": "alertas@empresa.com, financeiro@empresa.com",
   "preferences": {
-    "RASTREIO": { "in_app": true, "email": true },
+    "RASTREIO": { "in_app": true, "email": false },
     "ENTREGA": { "in_app": true, "email": true },
-    "ATRASO": { "in_app": true, "email": false },
+    "ATRASO": { "in_app": true, "email": true },
     "POD": { "in_app": true, "email": true }
   }
 }
 ```
 
-Sem linha salva, todos os canais ficam ligados. A escrita é só de Admin; a
-leitura é da empresa. Chaves fora dos quatro tipos ou canal faltando → `422`.
+Sem linha salva, o e-mail vem ligado para **ENTREGA, ATRASO e POD** e desligado
+para **RASTREIO**; `in_app` é sempre `true`. A escrita é só de Admin; a leitura
+é da empresa. Chaves fora dos quatro tipos ou canal faltando → `422`.
 
 ---
 
@@ -1083,6 +1093,7 @@ no log e retentada como as demais.
 | `/logout`, `/me` | AuthController | 2 | Requer token |
 | `/users` | UserController | 5 (CRUD) | Requer token (escrita: Admin; usuário comum edita só o próprio nome) |
 | `/companies` | CompanyController | 1 (show) | Requer token |
+| `/company/settings` | CompanySettingsController | 2 | Requer token (escrita: Admin) |
 | `/carriers` | CarrierController | 5 + lookup + performance | Requer token |
 | `/freight-tables` | FreightTableController | 5 (CRUD) | Requer token |
 | `/quotations` | QuotationController | 5 | Requer token |

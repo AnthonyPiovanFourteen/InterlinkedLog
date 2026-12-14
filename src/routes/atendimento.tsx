@@ -246,6 +246,17 @@ function Configuration({ settings }: { settings: Settings }) {
   const [newSecret, setNewSecret] = useState<string | null>(null);
   const [inbound, setInbound] = useState<{ token: string; url: string } | null>(null);
   const [notificationEmail, setNotificationEmail] = useState("");
+  const [validityDays, setValidityDays] = useState(7);
+  const companySettings = useQuery({
+    queryKey: ["company-settings"],
+    queryFn: () =>
+      api
+        .get<{ data: { quotation_validity_days: number } }>("/company/settings")
+        .then((r) => r.data),
+  });
+  useEffect(() => {
+    if (companySettings.data) setValidityDays(companySettings.data.quotation_validity_days);
+  }, [companySettings.data]);
   const [prefs, setPrefs] = useState<NotificationChannelPrefs>(defaultNotificationPrefs);
   const emailSettings = useQuery({
     queryKey: ["notification-settings"],
@@ -292,6 +303,19 @@ function Configuration({ settings }: { settings: Settings }) {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  const saveValidity = useMutation({
+    mutationFn: () =>
+      api
+        .put<{ data: { quotation_validity_days: number } }>("/company/settings", {
+          quotation_validity_days: validityDays,
+        })
+        .then((r) => r.data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["company-settings"], data);
+      toast.success("Validade da cotação salva.");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const saveEmail = useMutation({
     mutationFn: () =>
       api
@@ -308,10 +332,10 @@ function Configuration({ settings }: { settings: Settings }) {
     },
     onError: (e: Error) => toast.error(e.message),
   });
-  const togglePref = (type: NotificationType, channel: "in_app" | "email", checked: boolean) => {
+  const togglePref = (type: NotificationType, checked: boolean) => {
     setPrefs((current) => ({
       ...current,
-      [type]: { ...current[type], [channel]: checked },
+      [type]: { ...current[type], email: checked },
     }));
   };
   const testAi = useMutation({
@@ -441,20 +465,49 @@ function Configuration({ settings }: { settings: Settings }) {
       <Card className="border-border/70 shadow-none lg:col-span-2">
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base">
+            <Sparkles className="h-4 w-4" /> Cotações
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="quotation-validity">Validade da cotação (dias)</Label>
+            <Input
+              id="quotation-validity"
+              type="number"
+              min={1}
+              max={90}
+              className="w-32"
+              value={validityDays}
+              onChange={(e) => setValidityDays(Number(e.target.value))}
+            />
+          </div>
+          <Button disabled={saveValidity.isPending} onClick={() => saveValidity.mutate()}>
+            {saveValidity.isPending ? "Salvando..." : "Salvar validade"}
+          </Button>
+          <p className="text-muted-foreground w-full text-xs">
+            Novas cotações passam a vencer nesse prazo. Cotações já criadas mantêm a validade
+            original.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card className="border-border/70 shadow-none lg:col-span-2">
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base">
             <Mail className="h-4 w-4" /> Notificações
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-muted-foreground text-xs leading-relaxed">
-            Escolha o que aparece no sino e o que também vai por e-mail. Deixe o e-mail vazio para
-            desligar o canal externo.
+            O sino mostra todos os eventos. Escolha abaixo quais também vão por e-mail; deixe o
+            campo vazio para desligar o canal externo.
           </p>
           <div className="space-y-1.5">
-            <Label>E-mail dos alertas</Label>
+            <Label>E-mails dos alertas (separados por vírgula)</Label>
             <Input
-              type="email"
+              type="text"
               value={notificationEmail}
-              placeholder="operacao@suaempresa.com.br"
+              placeholder="operacao@suaempresa.com.br, financeiro@suaempresa.com.br"
               onChange={(e) => setNotificationEmail(e.target.value)}
             />
           </div>
@@ -463,7 +516,6 @@ function Configuration({ settings }: { settings: Settings }) {
               <thead className="bg-muted/40 text-xs text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 text-left font-medium">Tipo</th>
-                  <th className="px-3 py-2 text-center font-medium">Sino</th>
                   <th className="px-3 py-2 text-center font-medium">E-mail</th>
                 </tr>
               </thead>
@@ -473,15 +525,8 @@ function Configuration({ settings }: { settings: Settings }) {
                     <td className="px-3 py-2">{notificationTypeLabels[type]}</td>
                     <td className="px-3 py-2 text-center">
                       <Checkbox
-                        checked={prefs[type].in_app}
-                        onCheckedChange={(value) => togglePref(type, "in_app", value === true)}
-                        aria-label={`${notificationTypeLabels[type]} no sino`}
-                      />
-                    </td>
-                    <td className="px-3 py-2 text-center">
-                      <Checkbox
                         checked={prefs[type].email}
-                        onCheckedChange={(value) => togglePref(type, "email", value === true)}
+                        onCheckedChange={(value) => togglePref(type, value === true)}
                         aria-label={`${notificationTypeLabels[type]} por e-mail`}
                       />
                     </td>

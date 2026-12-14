@@ -36,7 +36,12 @@ class SendNotificationEmailJob implements ShouldQueue
             return;
         }
 
-        Mail::to($email)->send(new NotificationMail(
+        $recipients = array_values(array_filter(array_map('trim', explode(',', $email))));
+        if ($recipients === []) {
+            return;
+        }
+
+        Mail::to($recipients)->send(new NotificationMail(
             type: $this->type,
             title: $this->title,
             body: $this->body,

@@ -15,6 +15,7 @@ use App\Domain\Entities\Role;
 use App\Domain\Exceptions\CarrierInvoiceNotFoundException;
 use App\Domain\Repositories\AuditLogRepository;
 use App\Domain\Repositories\CarrierInvoiceRepository;
+use App\Domain\Repositories\ContractRepository;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,6 +33,7 @@ class CarrierInvoiceController extends Controller
         private PayCarrierInvoiceUseCase $payInvoice,
         private ChangeCarrierInvoiceStatusUseCase $changeStatus,
         private AuditLogRepository $auditLogs,
+        private ContractRepository $contracts,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -409,6 +411,13 @@ class CarrierInvoiceController extends Controller
         ];
     }
 
+    private function contractHasPod(string $contractId): bool
+    {
+        $contract = $this->contracts->findById($contractId);
+
+        return $contract !== null && $contract->podPath !== null && $contract->podPath !== '';
+    }
+
     /** @return array<string, mixed> */
     private function data(CarrierInvoice $i): array
     {
@@ -433,6 +442,7 @@ class CarrierInvoiceController extends Controller
                 'approved_value' => $item->approvedValue,
                 'divergence' => $item->divergence(),
                 'notes' => $item->notes,
+                'contract_has_pod' => $this->contractHasPod($item->contractId),
             ], $i->items),
             'payments' => array_map(fn (CarrierInvoicePayment $payment) => [
                 'id' => $payment->id,

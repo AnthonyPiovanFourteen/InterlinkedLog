@@ -8,6 +8,7 @@ use App\Domain\Entities\QuotationItem;
 use App\Domain\Exceptions\CepLookupUnavailableException;
 use App\Domain\Exceptions\CepNotFoundException;
 use App\Domain\Repositories\CarrierCredentialRepository;
+use App\Domain\Repositories\CompanyRepository;
 use App\Domain\Repositories\QuotationGatewayAttemptRepository;
 use App\Domain\Repositories\QuotationRepository;
 use App\Domain\Services\QuotationEngineService;
@@ -26,6 +27,7 @@ class CreateQuotationUseCase
         private QuotationEngineService $engine,
         private CarrierCredentialRepository $credentialRepository,
         private QuotationGatewayAttemptRepository $attemptRepository,
+        private CompanyRepository $companies,
     ) {}
 
     /**
@@ -96,6 +98,9 @@ class CreateQuotationUseCase
         // dimensões; cotações antigas continuam usando o peso informado.
         $billableWeight = $hasItems ? max($weight, $cubageWeight) : $weight;
 
+        $company = $this->companies->findById($companyId);
+        $validityDays = $company !== null ? $company->quotationValidityDays : 7;
+
         $quotation = Quotation::create(
             id: Str::orderedUuid()->toString(),
             companyId: $companyId, userId: $userId,
@@ -111,7 +116,7 @@ class CreateQuotationUseCase
             boxes: $boxes,
             volume: $volume,
             cargoValue: $cargoValue,
-            validUntil: now()->addDays(7)->format('Y-m-d'),
+            validUntil: now()->addDays($validityDays)->format('Y-m-d'),
             quoteNumber: $this->nextQuoteNumber($companyId),
             collectionDate: $data['collection_date'] ?? null,
             modal: $data['modal'] ?? null,

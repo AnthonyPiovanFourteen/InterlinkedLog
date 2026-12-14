@@ -13,6 +13,7 @@ class Company
         public readonly string $createdAt = '',
         public readonly string $updatedAt = '',
         public readonly ?string $notificationEmail = null,
+        public readonly int $quotationValidityDays = 7,
     ) {}
 
     public static function create(string $id, string $name, string $cnpj, string $plan = 'Starter', ?string $status = null): self

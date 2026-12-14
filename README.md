@@ -193,6 +193,23 @@ configurável por `QUOTATION_CUBAGE_FACTOR` (padrão 300 kg/m³). O XML da NF-e
 preenche CEPs, endereços e totais; os itens detalhados podem ser adicionados
 manualmente.
 
+**Frete mínimo não é regra do sistema:** o mínimo é negociado entre a empresa e
+a transportadora. Taxas legadas chamadas `frete_minimo` ou `cubagem` são
+ignoradas no cálculo (a cubagem já entra pelo peso faturável).
+
+A **validade da cotação** é por empresa, em **Atendimento → Configuração →
+Cotações** (padrão 7 dias, de 1 a 90). Ao criar uma cotação, o prazo é gravado
+em `valid_until`; cotações já criadas mantêm a validade original.
+
+### Conexão com transportadoras por empresa
+
+Cada empresa configura as próprias credenciais em **Transportadoras →
+Integrar**. A tela mostra os campos exigidos por gateway, guarda os segredos
+criptografados e nunca os devolve na resposta. Com credencial ativa, a cotação
+usa a API e o rastreio pode ser automático; sem credencial, a transportadora
+continua disponível por tabela e o rastreio fica manual. O modo é definido na
+contratação e não muda depois.
+
 ### Adicionar uma transportadora nova
 
 1. Criar o adaptador em `app/Infrastructure/Gateways/`, implementando `CarrierGateway`
@@ -233,13 +250,15 @@ e ação de marcar todas. O comando `php artisan tracking:alerts`, agendado a ca
 6 horas, cria no máximo uma notificação de atraso por contrato a cada 24 horas;
 a data prevista é `created_at + deadline`.
 
-**Alertas por e-mail:** opcional. Em **Atendimento → Configuração**, o admin
-informa um e-mail que recebe as notificações e escolhe, por tipo, o que vai para
-o sino e o que também vai por e-mail. Deixar o e-mail vazio desliga o canal
-externo; o sino segue a matriz. Sem preferência salva, todos os canais ficam
-ligados. O envio passa pelo `worker` (job `SendNotificationEmailJob`) e usa o
-SMTP configurado nas variáveis `MAIL_*`. Sem SMTP (`MAIL_MAILER=log`, o padrão),
-a mensagem fica no log em vez de falhar.
+**Alertas por e-mail:** opcional. Em **Atendimento → Configuração →
+Notificações**, o admin informa um ou mais e-mails (separados por vírgula) e
+escolhe, por tipo, o que também vai por e-mail. O **sino mostra todos os
+eventos** e não pode ser desligado; cotações, entregas e atrasos continuam
+visíveis na plataforma. Por padrão, o e-mail recebe **entrega, atraso e POD**;
+rastreio fica desligado para não virar ruído. Deixar o campo vazio desliga o
+canal externo. O envio passa pelo `worker` (job `SendNotificationEmailJob`) e usa
+o SMTP configurado nas variáveis `MAIL_*`. Sem SMTP (`MAIL_MAILER=log`, o
+padrão), a mensagem fica no log em vez de falhar.
 
 ## Faturas de frete (contas a pagar)
 
@@ -254,6 +273,9 @@ fiscal.
 - Fluxo `RECEBIDA → EM_CONFERENCIA → APROVADA → PAGA`, com `CONTESTADA` e
   `CANCELADA`.
 - Pagamento total ou parcial, com data, forma, referência e observação.
+- **Pagamento exige POD:** cada item da fatura precisa estar vinculado a um
+  contrato com comprovante de entrega; sem POD, o pagamento é recusado com
+  `422` e a resposta indica a NF pendente.
 - Anexo PDF/XML/imagem por fatura, guardado no volume `backend-storage`.
 - Resumo de em aberto, vencidas, pagas no mês e divergências.
 - Restrito a administradores; cada empresa vê apenas as próprias faturas.
@@ -663,7 +685,7 @@ docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_t
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
 
-A suíte tem **354 testes** (unitário, feature, arquitetura), todos rodando em
+A suíte tem **362 testes** (unitário, feature, arquitetura), todos rodando em
 PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
 `postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
 `postgres-data` é inicializado. Se ele faltar, crie à mão:

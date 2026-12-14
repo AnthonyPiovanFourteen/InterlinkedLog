@@ -19,6 +19,7 @@ class Company extends Model
         'phone',
         'email',
         'notification_email',
+        'quotation_validity_days',
         'city',
         'uf',
         'webhook_url',

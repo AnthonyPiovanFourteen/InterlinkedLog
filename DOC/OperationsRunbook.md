@@ -96,6 +96,12 @@ projeto do compose).
 30 2 * * *  cd /caminho/do/repositorio && ./scripts/backup-postgres.sh 7 >> logs/backup.log 2>&1
 ```
 
+> **Decisões atuais (2026-12-13):** não há expurgo de dados e, por enquanto, o
+> backup é apenas local — não há cópia off-site configurada. O dump e o volume
+> `backend-storage` continuam disponíveis, mas uma perda da VPS levaria banco e
+> anexos. Revisar quando o volume crescer ou quando houver exigência de
+> recuperação.
+
 ## Restauração
 
 ```bash
@@ -265,7 +271,7 @@ O `interlinkedlog_test` é criado automaticamente na primeira inicialização do
 ```bash
 # PRIMÁRIO — container (sem composer install em runtime; imagem com dev deps)
 docker compose up -d
-docker compose run --rm test            # roda os 354 testes contra interlinkedlog_test
+docker compose run --rm test            # roda os 362 testes contra interlinkedlog_test
 
 # Local — exige PHP com pdo_pgsql no host e o PostgreSQL do compose de pé
 # (porta 127.0.0.1:5432). Na dúvida, use o container acima.

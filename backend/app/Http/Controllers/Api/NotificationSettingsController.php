@@ -44,10 +44,24 @@ class NotificationSettingsController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'notification_email' => 'nullable|email:rfc|max:255',
+            'notification_email' => [
+                'nullable', 'string', 'max:255',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if ($value === null || trim((string) $value) === '') {
+                        return;
+                    }
+                    foreach (explode(',', (string) $value) as $email) {
+                        if (! filter_var(trim($email), FILTER_VALIDATE_EMAIL)) {
+                            $fail('Informe e-mails válidos, separados por vírgula.');
+
+                            return;
+                        }
+                    }
+                },
+            ],
             'preferences' => 'sometimes|array:RASTREIO,ENTREGA,ATRASO,POD',
             'preferences.*' => 'array:in_app,email',
-            'preferences.*.in_app' => 'required|boolean',
+            'preferences.*.in_app' => 'sometimes|boolean',
             'preferences.*.email' => 'required|boolean',
         ]);
         if ($validator->fails()) {
@@ -62,7 +76,7 @@ class NotificationSettingsController extends Controller
 
         $email = $company->notificationEmail;
         if ($request->has('notification_email')) {
-            $email = $request->input('notification_email') ?: null;
+            $email = $this->normalizeEmails($request->input('notification_email'));
 
             $this->companies->save(new Company(
                 id: $company->id,
@@ -85,7 +99,7 @@ class NotificationSettingsController extends Controller
             foreach ($incoming as $type => $channels) {
                 $preferences = $preferences->with(
                     $type,
-                    (bool) $channels['in_app'],
+                    true,
                     (bool) $channels['email'],
                 );
             }
@@ -103,5 +117,15 @@ class NotificationSettingsController extends Controller
             'notification_email' => $email,
             'preferences' => $preferences->toArray(),
         ];
+    }
+
+    private function normalizeEmails(mixed $value): ?string
+    {
+        $emails = array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) $value),
+        )));
+
+        return $emails === [] ? null : implode(', ', $emails);
     }
 }

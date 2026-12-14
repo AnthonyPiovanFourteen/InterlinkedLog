@@ -40,10 +40,13 @@ class NotificationPreferencesTest extends ApiTestCase
             ->assertJsonPath('data.notification_email', null);
 
         foreach (['RASTREIO', 'ENTREGA', 'ATRASO', 'POD'] as $type) {
-            $response
-                ->assertJsonPath("data.preferences.{$type}.in_app", true)
-                ->assertJsonPath("data.preferences.{$type}.email", true);
+            $response->assertJsonPath("data.preferences.{$type}.in_app", true);
         }
+
+        $response->assertJsonPath('data.preferences.RASTREIO.email', false)
+            ->assertJsonPath('data.preferences.ENTREGA.email', true)
+            ->assertJsonPath('data.preferences.ATRASO.email', true)
+            ->assertJsonPath('data.preferences.POD.email', true);
 
         $this->assertDatabaseCount('notification_preferences', 0);
     }
@@ -58,20 +61,20 @@ class NotificationPreferencesTest extends ApiTestCase
             ]),
         ], $this->authHeaders())
             ->assertOk()
-            ->assertJsonPath('data.preferences.RASTREIO.in_app', false)
+            ->assertJsonPath('data.preferences.RASTREIO.in_app', true)
             ->assertJsonPath('data.preferences.RASTREIO.email', true)
             ->assertJsonPath('data.preferences.ATRASO.email', false);
 
         $this->assertDatabaseHas('notification_preferences', [
             'company_id' => $this->adminCompanyId,
-            'tracking_in_app' => false,
+            'tracking_in_app' => true,
             'delay_email' => false,
             'delivery_in_app' => true,
         ]);
 
         $this->getJson('/api/v1/notifications/settings', $this->authHeaders())
             ->assertOk()
-            ->assertJsonPath('data.preferences.RASTREIO.in_app', false)
+            ->assertJsonPath('data.preferences.RASTREIO.in_app', true)
             ->assertJsonPath('data.preferences.ATRASO.email', false);
     }
 
@@ -102,10 +105,10 @@ class NotificationPreferencesTest extends ApiTestCase
         $this->assertDatabaseCount('notification_preferences', 0);
     }
 
-    public function test_in_app_disabled_skips_notification_but_sends_email(): void
+    public function test_in_app_is_always_on_even_with_email_enabled(): void
     {
         Mail::fake();
-        $this->saveSettings(['ENTREGA' => ['in_app' => false]]);
+        $this->saveSettings(['ENTREGA' => ['in_app' => false, 'email' => true]]);
 
         $notification = app(CompanyNotifier::class)->notify(
             $this->adminCompanyId,
@@ -114,8 +117,8 @@ class NotificationPreferencesTest extends ApiTestCase
             'NF 123 entregue.',
         );
 
-        $this->assertNull($notification);
-        $this->assertDatabaseMissing('app_notifications', [
+        $this->assertNotNull($notification);
+        $this->assertDatabaseHas('app_notifications', [
             'company_id' => $this->adminCompanyId,
             'type' => 'ENTREGA',
         ]);
@@ -141,7 +144,7 @@ class NotificationPreferencesTest extends ApiTestCase
         Mail::assertNothingSent();
     }
 
-    public function test_both_channels_disabled_creates_nothing(): void
+    public function test_in_app_stays_on_even_with_email_off(): void
     {
         Mail::fake();
         $this->saveSettings(['POD' => ['in_app' => false, 'email' => false]]);
@@ -152,11 +155,33 @@ class NotificationPreferencesTest extends ApiTestCase
             'Comprovante anexado',
         );
 
-        $this->assertNull($notification);
-        $this->assertDatabaseMissing('app_notifications', [
+        $this->assertNotNull($notification);
+        $this->assertDatabaseHas('app_notifications', [
             'company_id' => $this->adminCompanyId,
             'type' => 'POD',
         ]);
         Mail::assertNothingSent();
+    }
+
+    public function test_multiple_recipients_receive_the_email(): void
+    {
+        Mail::fake();
+
+        $this->putJson('/api/v1/notifications/settings', [
+            'notification_email' => 'operacao@empresa.com, financeiro@empresa.com',
+        ], $this->authHeaders())
+            ->assertOk()
+            ->assertJsonPath('data.notification_email', 'operacao@empresa.com, financeiro@empresa.com');
+
+        app(CompanyNotifier::class)->notify(
+            $this->adminCompanyId,
+            AppNotification::TYPE_DELIVERY,
+            'Entrega concluída',
+        );
+
+        Mail::assertSent(NotificationMail::class, function (NotificationMail $mail) {
+            return $mail->hasTo('operacao@empresa.com')
+                && $mail->hasTo('financeiro@empresa.com');
+        });
     }
 }

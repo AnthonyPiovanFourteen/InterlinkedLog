@@ -54,7 +54,7 @@ class CollationMatchingTest extends ApiTestCase
         $this->assertNotNull($this->resultForCarrier($results, $carrier['id']));
     }
 
-    public function test_city_without_accent_matching_documents_collation_decision(): void
+    public function test_city_without_accent_matches_accented_route(): void
     {
         $carrier = $this->createCarrier(['name' => 'Transportadora Acentuada']);
         $this->createFreightTable($carrier['id'], [
@@ -63,13 +63,11 @@ class CollationMatchingTest extends ApiTestCase
 
         $results = app(QuotationEngineService::class)->process($this->buildQuotation('Marilia'));
 
-        // A camada SQL ignora acento (unaccent no PostgreSQL, collation no
-        // MySQL), MAS o QuotationEngine ainda valida a rota em PHP com
-        // strtolower, que não remove acentos. O resultado final do motor é o
-        // mesmo em qualquer banco: 'Marilia' NÃO casa com a rota 'Marília'.
-        $this->assertNull(
+        // A camada SQL e a validação em PHP normalizam acento: 'Marilia'
+        // casa com a rota 'Marília' em qualquer banco.
+        $this->assertNotNull(
             $this->resultForCarrier($results, $carrier['id']),
-            'O motor de cotação não casa cidade sem acento com rota acentuada em nenhum banco (checagem PHP com strtolower)',
+            'O motor de cotação deve casar cidade sem acento com rota acentuada',
         );
     }
 

@@ -17,14 +17,12 @@ class QuotationFlowTest extends ApiTestCase
         $this->assertCount(10, $quotation['results']);
 
         foreach ($quotation['results'] as $result) {
-            // CARACTERIZAÇÃO: frete_minimo (50,00) e cubagem (300,00) são somados
-            // como taxas em reais. A semântica provável é piso sobre o frete e
-            // fator kg/m³, mas QUEM DEFINE é a tabela da transportadora, e o
-            // modelo (fee_type/value/is_percentage) não permite declarar isso.
-            // Até existir esse campo, o comportamento fica como está.
+            // Frete mínimo e cubagem não são taxas: o mínimo é regra da
+            // transportadora e a cubagem já entrou no peso faturável. Permanecem
+            // apenas ad valorem, GRIS, despacho, pedágio e TDE.
             $this->assertSame(142, $result['freight_value']);
-            $this->assertSame(698.90, $result['fees']);
-            $this->assertSame(840.90, $result['final_value']);
+            $this->assertSame(348.90, $result['fees']);
+            $this->assertSame(490.90, $result['final_value']);
             $this->assertSame(3, $result['deadline']);
         }
 

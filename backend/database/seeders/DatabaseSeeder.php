@@ -118,8 +118,6 @@ class DatabaseSeeder extends Seeder
                 ['gris', 18.90, false],
                 ['despacho', 25.00, false],
                 ['pedagio', 5.00, true],
-                ['frete_minimo', 50.00, false],
-                ['cubagem', 300, false],
                 ['tde', 40.00, false],
             ];
             foreach ($fees as [$type, $value, $pct]) {

@@ -28,16 +28,22 @@ class NotificationPreferences
 
     public static function defaults(string $companyId): self
     {
+        $email = array_fill_keys(array_keys(self::TYPES), true);
+        // Rastreio por e-mail é ruído por padrão; entrega, atraso e POD são
+        // exceções que o operador quer ver fora do sistema.
+        $email[AppNotification::TYPE_TRACKING] = false;
+
         return new self(
             $companyId,
             array_fill_keys(array_keys(self::TYPES), true),
-            array_fill_keys(array_keys(self::TYPES), true),
+            $email,
         );
     }
 
     public function inAppEnabled(string $type): bool
     {
-        return $this->inApp[$type] ?? true;
+        // O sino é o histórico da empresa e não pode ser desligado por tipo.
+        return true;
     }
 
     public function emailEnabled(string $type): bool
@@ -51,7 +57,7 @@ class NotificationPreferences
         $result = [];
         foreach (array_keys(self::TYPES) as $type) {
             $result[$type] = [
-                'in_app' => $this->inAppEnabled($type),
+                'in_app' => true,
                 'email' => $this->emailEnabled($type),
             ];
         }

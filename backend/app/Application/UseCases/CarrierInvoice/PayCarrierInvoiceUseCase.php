@@ -6,12 +6,16 @@ use App\Domain\Entities\CarrierInvoice;
 use App\Domain\Entities\CarrierInvoicePayment;
 use App\Domain\Exceptions\CarrierInvoiceNotFoundException;
 use App\Domain\Repositories\CarrierInvoiceRepository;
+use App\Domain\Repositories\ContractRepository;
 use DomainException;
 use Illuminate\Support\Str;
 
 class PayCarrierInvoiceUseCase
 {
-    public function __construct(private CarrierInvoiceRepository $invoices) {}
+    public function __construct(
+        private CarrierInvoiceRepository $invoices,
+        private ContractRepository $contracts,
+    ) {}
 
     public function execute(
         string $invoiceId,
@@ -37,6 +41,22 @@ class PayCarrierInvoiceUseCase
         }
         if (! in_array($method, CarrierInvoice::PAYMENT_METHODS, true)) {
             throw new DomainException('Forma de pagamento inválida');
+        }
+
+        // Sem POD não há prova de entrega: o pagamento fica bloqueado para
+        // todas as NFs vinculadas à fatura.
+        $missingPod = [];
+        foreach ($invoice->items as $item) {
+            $contract = $this->contracts->findById($item->contractId);
+            if (! $contract || $contract->podPath === null || $contract->podPath === '') {
+                $missingPod[] = $item->nfNumber;
+            }
+        }
+        if ($missingPod !== []) {
+            throw new DomainException(
+                'Pagamento bloqueado: contrato sem comprovante de entrega (POD) para a NF '
+                .implode(', ', array_unique($missingPod)).'.'
+            );
         }
 
         $remaining = $invoice->remainingTotal();

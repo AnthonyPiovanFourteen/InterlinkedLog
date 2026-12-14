@@ -15,6 +15,11 @@ class CarrierInvoiceFlowTest extends ApiTestCase
         parent::setUp();
 
         $this->contract = Contract::where('company_id', $this->adminCompanyId)->firstOrFail();
+        $this->contract->update([
+            'pod_path' => 'pods/teste.pdf',
+            'pod_name' => 'teste.pdf',
+            'pod_uploaded_at' => now(),
+        ]);
     }
 
     /** @param array<string, mixed> $overrides */
@@ -62,6 +67,7 @@ class CarrierInvoiceFlowTest extends ApiTestCase
         $this->assertCount(1, $invoice['items']);
         $this->assertSame($this->contract->nf_number, $invoice['items'][0]['nf_number']);
         $this->assertSame('CTE-123', $invoice['items'][0]['cte_number']);
+        $this->assertTrue($invoice['items'][0]['contract_has_pod']);
 
         $this->assertDatabaseHas('carrier_invoices', [
             'id' => $invoice['id'],
@@ -73,6 +79,28 @@ class CarrierInvoiceFlowTest extends ApiTestCase
             'carrier_invoice_id' => $invoice['id'],
             'contract_id' => $this->contract->id,
         ]);
+    }
+
+    public function test_payment_is_blocked_without_pod(): void
+    {
+        $invoice = $this->createInvoice();
+
+        $this->postJson('/api/v1/carrier-invoices/'.$invoice['id'].'/approve', [], $this->authHeaders())
+            ->assertOk();
+
+        $this->contract->update([
+            'pod_path' => null,
+            'pod_name' => null,
+            'pod_uploaded_at' => null,
+        ]);
+
+        $this->postJson('/api/v1/carrier-invoices/'.$invoice['id'].'/pay', [
+            'amount' => $invoice['approved_total'],
+            'paid_at' => '2026-12-10',
+            'method' => 'PIX',
+        ], $this->authHeaders())
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Pagamento bloqueado: contrato sem comprovante de entrega (POD) para a NF '.$this->contract->nf_number.'.');
     }
 
     public function test_approve_and_pay_invoice_until_paid(): void

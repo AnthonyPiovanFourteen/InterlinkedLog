@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\CarrierController;
 use App\Http\Controllers\Api\CarrierCredentialController;
 use App\Http\Controllers\Api\CarrierInvoiceController;
 use App\Http\Controllers\Api\CompanyController;
+use App\Http\Controllers\Api\CompanySettingsController;
 use App\Http\Controllers\Api\ContractController;
 use App\Http\Controllers\Api\FiscalDocumentController;
 use App\Http\Controllers\Api\FreightTableController;
@@ -80,6 +81,9 @@ Route::prefix('v1')->group(function () {
         Route::get('fiscal-documents/{id}', [FiscalDocumentController::class, 'show']);
         Route::patch('fiscal-documents/{id}/contract', [FiscalDocumentController::class, 'link']);
         Route::get('fiscal-documents/{id}/xml', [FiscalDocumentController::class, 'download']);
+
+        Route::get('company/settings', [CompanySettingsController::class, 'show']);
+        Route::put('company/settings', [CompanySettingsController::class, 'update']);
 
         Route::get('notifications', [NotificationController::class, 'index']);
         Route::get('notifications/settings', [NotificationSettingsController::class, 'show']);
