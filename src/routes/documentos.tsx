@@ -1,14 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Link2, Plus, Search, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, FileUp, Files, Link2, Loader2, SearchX } from "lucide-react";
 import { toast } from "sonner";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -16,26 +12,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { PageHeader } from "@/shared/components/molecules/PageHeader";
 import { StatusBadge } from "@/shared/components/atoms/StatusBadge";
+import { CopyButton } from "@/shared/components/atoms/CopyButton";
+import { EmptyState } from "@/shared/components/molecules/EmptyState";
+import { FilterChips, SearchInput } from "@/shared/components/molecules/ListToolbar";
+import { DataTable, type Column } from "@/shared/components/organisms/DataTable";
+import { DetailPanel, DetailRow } from "@/shared/components/organisms/DetailPanel";
+import { ImportPanel } from "@/features/documentos/ImportPanel";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/lib/api";
 import { fmtCurr } from "@/lib/utils";
+import { downloadFromApi } from "@/lib/download";
 import { fiscalStatusLabel, fiscalTypeLabel, shortAccessKey } from "@/lib/fiscal";
 
 export const Route = createFileRoute("/documentos")({
@@ -76,25 +64,24 @@ interface ContractItem {
   document_number?: string;
 }
 
+type TypeFilter = "all" | "NFE" | "CTE";
+
 function fmtDateTime(value: string | null): string {
   if (!value) return "—";
-  return new Date(value).toLocaleString("pt-BR", {
-    dateStyle: "short",
-    timeStyle: "short",
-  });
+  return new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
+
+/** Chave de 44 dígitos em blocos de 4, como no DANFE: fácil de conferir de olho. */
+const groupKey = (key: string) => key.replace(/(\d{4})(?=\d)/g, "$1 ");
 
 function DocumentosPage() {
   const { isAdmin } = useAuth();
   const queryClient = useQueryClient();
-  const [type, setType] = useState("all");
+  const [type, setType] = useState<TypeFilter>("all");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadType, setUploadType] = useState("NFE");
-  const [uploadContract, setUploadContract] = useState("none");
-  const [file, setFile] = useState<File | null>(null);
-  const [linkContract, setLinkContract] = useState("none");
+  const [touchedId, setTouchedId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const documentsQuery = useQuery({
     queryKey: ["fiscal-documents", type, search],
@@ -107,6 +94,7 @@ function DocumentosPage() {
         .get<{ data: FiscalDocument[] }>(`/fiscal-documents${qs ? `?${qs}` : ""}`)
         .then((r) => r.data);
     },
+    placeholderData: keepPreviousData,
   });
 
   const contractsQuery = useQuery({
@@ -114,402 +102,363 @@ function DocumentosPage() {
     queryFn: () => api.get<{ data: ContractItem[] }>("/contracts").then((r) => r.data),
   });
 
-  const detailQuery = useQuery({
-    queryKey: ["fiscal-document", selectedId],
-    queryFn: () => {
-      if (!selectedId) throw new Error("Documento não selecionado");
-      return api
-        .get<{ data: FiscalDocument }>(`/fiscal-documents/${selectedId}`)
-        .then((r) => r.data);
-    },
-    enabled: !!selectedId,
-  });
-
-  const fiscalDocument = detailQuery.data;
   const contracts = useMemo(() => contractsQuery.data ?? [], [contractsQuery.data]);
-  const contractsById = useMemo(
-    () => new Map(contracts.map((contract) => [contract.id, contract])),
-    [contracts],
-  );
+  const contractsById = useMemo(() => new Map(contracts.map((c) => [c.id, c])), [contracts]);
 
-  useEffect(() => {
-    setLinkContract(fiscalDocument?.contract_id ?? "none");
-  }, [fiscalDocument?.id, fiscalDocument?.contract_id]);
-
-  const refresh = (id?: string) => {
-    queryClient.invalidateQueries({ queryKey: ["fiscal-documents"] });
-    if (id) queryClient.invalidateQueries({ queryKey: ["fiscal-document", id] });
-  };
-
-  const uploadMutation = useMutation({
-    mutationFn: ({
-      docType,
-      selectedFile,
-      contractId,
-    }: {
-      docType: string;
-      selectedFile: File;
-      contractId: string;
-    }) => {
-      const data = new FormData();
-      data.append("type", docType);
-      data.append("file", selectedFile);
-      if (contractId && contractId !== "none") data.append("contract_id", contractId);
-      return api.post<{ data: FiscalDocument }>("/fiscal-documents", data);
+  const columns: Column<FiscalDocument>[] = [
+    {
+      id: "tipo",
+      header: "Tipo",
+      cell: (d) => (
+        <span className="inline-flex rounded-md border bg-surface-sunken px-1.5 py-0.5 text-2xs font-semibold text-muted-foreground">
+          {fiscalTypeLabel(d.type)}
+        </span>
+      ),
+      sortValue: (d) => d.type,
+      mobile: "trailing",
+      className: "w-20",
     },
-    onSuccess: (res) => {
-      setUploadOpen(false);
-      setFile(null);
-      setUploadContract("none");
-      refresh(res.data?.id);
-      if (res.data?.id) setSelectedId(res.data.id);
-      toast.success("XML importado.");
+    {
+      id: "numero",
+      header: "Número",
+      cell: (d) => (
+        <span className="font-medium">
+          {d.number ?? "—"}
+          {d.series && <span className="ml-1 text-xs text-muted-foreground">/ {d.series}</span>}
+        </span>
+      ),
+      sortValue: (d) => Number(d.number) || d.number,
+      mobile: "title",
     },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
-  const linkMutation = useMutation({
-    mutationFn: ({ id, contractId }: { id: string; contractId: string }) =>
-      api.patch(`/fiscal-documents/${id}/contract`, {
-        contract_id: contractId === "none" ? null : contractId,
-      }),
-    onSuccess: (_data, vars) => {
-      refresh(vars.id);
-      toast.success("Documento vinculado.");
+    {
+      id: "chave",
+      header: "Chave",
+      cell: (d) => (
+        <span className="font-mono text-xs text-muted-foreground">
+          {shortAccessKey(d.access_key)}
+        </span>
+      ),
+      mobile: "hidden",
     },
-    onError: (err: Error) => toast.error(err.message),
-  });
+    {
+      id: "emitente",
+      header: "Emitente",
+      cell: (d) => <span className="block max-w-[220px] truncate">{d.issuer_name ?? "—"}</span>,
+      sortValue: (d) => d.issuer_name,
+    },
+    {
+      id: "emissao",
+      header: "Emissão",
+      cell: (d) => <span className="num text-muted-foreground">{fmtDateTime(d.issued_at)}</span>,
+      sortValue: (d) => d.issued_at,
+    },
+    {
+      id: "valor",
+      header: "Valor",
+      align: "right",
+      cell: (d) => (d.total_value !== null ? fmtCurr(d.total_value) : "—"),
+      sortValue: (d) => d.total_value,
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: (d) => <StatusBadge status={d.status} />,
+      sortValue: (d) => d.status,
+      mobile: "hidden",
+    },
+    {
+      id: "contrato",
+      header: "Contratação",
+      cell: (d) => {
+        const c = d.contract_id ? contractsById.get(d.contract_id) : null;
+        return c ? (
+          <span className="inline-flex items-center gap-1 text-xs">
+            <Link2 className="h-3 w-3 text-primary" /> NF {c.nf_number}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">Sem vínculo</span>
+        );
+      },
+      sortValue: (d) => (d.contract_id ? 0 : 1),
+    },
+  ];
 
-  const downloadXml = async (current: FiscalDocument) => {
-    const res = await fetch(`/api/v1/fiscal-documents/${current.id}/xml`, {
-      credentials: "include",
-    });
-    if (!res.ok) {
-      toast.error("Erro ao baixar o XML.");
-      return;
-    }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download =
-      current.xml_name ?? `${current.type.toLowerCase()}-${current.number ?? current.id}.xml`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const submitUpload = (event: FormEvent) => {
-    event.preventDefault();
-    if (!file) {
-      toast.error("Selecione o XML.");
-      return;
-    }
-    uploadMutation.mutate({ docType: uploadType, selectedFile: file, contractId: uploadContract });
-  };
-
-  const list = documentsQuery.data ?? [];
+  const filtered = type !== "all" || search !== "";
 
   return (
-    <div className="space-y-5">
+    <div>
       <PageHeader
         title="Documentos fiscais"
-        subtitle="NF-e e CT-e recebidos, armazenados e vinculados às contratações."
+        subtitle="NF-e e CT-e recebidos, guardados e ligados às contratações."
         actions={
           isAdmin ? (
-            <Button onClick={() => setUploadOpen(true)}>
-              <Plus className="mr-1 h-4 w-4" /> Importar XML
+            <Button onClick={() => setImportOpen(true)}>
+              <FileUp /> Importar XML
             </Button>
           ) : undefined
         }
+        toolbar={
+          <>
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              debounceMs={250}
+              placeholder="Buscar chave, número ou emitente"
+            />
+            <FilterChips
+              label="Filtrar por tipo"
+              value={type}
+              onChange={setType}
+              options={[
+                { value: "all", label: "Todos" },
+                { value: "NFE", label: "NF-e" },
+                { value: "CTE", label: "CT-e" },
+              ]}
+            />
+          </>
+        }
       />
 
-      <Card className="border-border/70 shadow-none">
-        <CardContent className="flex flex-wrap items-center gap-2 p-3">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Buscar por chave, número ou emitente"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              className="h-9 w-80 pl-8"
+      <DataTable
+        data={documentsQuery.data}
+        columns={columns}
+        rowKey={(d) => d.id}
+        loading={documentsQuery.isLoading}
+        caption="Documentos fiscais"
+        initialSort={{ id: "emissao", dir: "desc" }}
+        highlightKey={touchedId}
+        onRowClick={(d) => setSelectedId(d.id)}
+        rowActionLabel={(d) => `Abrir ${fiscalTypeLabel(d.type)} ${d.number ?? ""}`}
+        empty={
+          filtered ? (
+            <EmptyState
+              icon={SearchX}
+              title="Nenhum documento com esses filtros"
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setType("all");
+                    setSearch("");
+                  }}
+                >
+                  Limpar filtros
+                </Button>
+              }
             />
-          </div>
-          <Select value={type} onValueChange={setType}>
-            <SelectTrigger className="h-9 w-40">
-              <SelectValue placeholder="Tipo" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Todos</SelectItem>
-              <SelectItem value="NFE">NF-e</SelectItem>
-              <SelectItem value="CTE">CT-e</SelectItem>
-            </SelectContent>
-          </Select>
-        </CardContent>
-      </Card>
-
-      <Card className="border-border/70 shadow-none">
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>Tipo</TableHead>
-                <TableHead>Número</TableHead>
-                <TableHead>Chave de acesso</TableHead>
-                <TableHead>Emitente</TableHead>
-                <TableHead>Emissão</TableHead>
-                <TableHead className="text-right">Valor</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Contrato</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {documentsQuery.isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
-                    Carregando...
-                  </TableCell>
-                </TableRow>
-              ) : list.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
-                    Nenhum documento fiscal encontrado.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                list.map((item) => {
-                  const contract = item.contract_id ? contractsById.get(item.contract_id) : null;
-                  return (
-                    <TableRow
-                      key={item.id}
-                      className="cursor-pointer"
-                      onClick={() => setSelectedId(item.id)}
-                    >
-                      <TableCell>
-                        <Badge variant="outline" className="text-[10px]">
-                          {fiscalTypeLabel(item.type)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {item.number ?? "—"}
-                        {item.series ? (
-                          <span className="ml-1 text-xs text-muted-foreground">
-                            / {item.series}
-                          </span>
-                        ) : null}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {shortAccessKey(item.access_key)}
-                      </TableCell>
-                      <TableCell>{item.issuer_name ?? "—"}</TableCell>
-                      <TableCell>{fmtDateTime(item.issued_at)}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {item.total_value !== null ? fmtCurr(item.total_value) : "—"}
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={item.status} />
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        {contract ? `NF ${contract.nf_number}` : "—"}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-
-      <Sheet open={uploadOpen} onOpenChange={setUploadOpen}>
-        <SheetContent className="w-full sm:max-w-lg">
-          <SheetHeader>
-            <SheetTitle>Importar XML fiscal</SheetTitle>
-            <SheetDescription>
-              O arquivo precisa estar autorizado/protocolado pela SEFAZ. O sistema não emite
-              documentos.
-            </SheetDescription>
-          </SheetHeader>
-          <form onSubmit={submitUpload} className="space-y-4 px-4 pb-8">
-            <div className="space-y-1.5">
-              <Label>Tipo</Label>
-              <Select value={uploadType} onValueChange={setUploadType}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="NFE">NF-e</SelectItem>
-                  <SelectItem value="CTE">CT-e</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Arquivo XML</Label>
-              <Input
-                type="file"
-                accept=".xml"
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Contrato (opcional)</Label>
-              <Select value={uploadContract} onValueChange={setUploadContract}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Sem vínculo" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Sem vínculo</SelectItem>
-                  {contracts.map((contract) => (
-                    <SelectItem key={contract.id} value={contract.id}>
-                      NF {contract.nf_number} · {contract.carrier_name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setUploadOpen(false)}>
-                Cancelar
-              </Button>
-              <Button type="submit" disabled={uploadMutation.isPending}>
-                <Upload className="mr-1 h-4 w-4" />
-                {uploadMutation.isPending ? "Importando..." : "Importar"}
-              </Button>
-            </div>
-          </form>
-        </SheetContent>
-      </Sheet>
-
-      <Sheet open={!!selectedId} onOpenChange={(open) => !open && setSelectedId(null)}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
-          {detailQuery.isLoading ? (
-            <div className="py-12 text-center text-sm text-muted-foreground">Carregando...</div>
-          ) : !fiscalDocument ? (
-            <div className="py-12 text-center text-sm text-muted-foreground">
-              Documento não encontrado.
-            </div>
           ) : (
-            <>
-              <SheetHeader>
-                <SheetTitle className="flex items-center gap-2">
-                  {fiscalTypeLabel(fiscalDocument.type)} {fiscalDocument.number ?? ""}
-                  {fiscalDocument.series ? (
-                    <span className="text-sm text-muted-foreground">/ {fiscalDocument.series}</span>
-                  ) : null}
-                  <StatusBadge status={fiscalDocument.status} />
-                </SheetTitle>
-                <SheetDescription>
-                  {fiscalStatusLabel(fiscalDocument.status)} · emitido em{" "}
-                  {fmtDateTime(fiscalDocument.issued_at)}
-                </SheetDescription>
-              </SheetHeader>
-
-              <div className="space-y-5 px-4 pb-8">
-                <div className="rounded-md border border-border p-3">
-                  <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                    Chave de acesso
-                  </div>
-                  <div className="break-all font-mono text-sm">{fiscalDocument.access_key}</div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
-                  <Detail label="Emitente" value={fiscalDocument.issuer_name ?? "—"} />
-                  <Detail label="CNPJ emitente" value={fiscalDocument.issuer_cnpj ?? "—"} />
-                  <Detail label="Destinatário" value={fiscalDocument.recipient_name ?? "—"} />
-                  <Detail
-                    label="Valor total"
-                    value={
-                      fiscalDocument.total_value !== null
-                        ? fmtCurr(fiscalDocument.total_value)
-                        : "—"
-                    }
-                  />
-                  <Detail
-                    label="Peso"
-                    value={fiscalDocument.weight !== null ? `${fiscalDocument.weight} kg` : "—"}
-                  />
-                  <Detail
-                    label="Itens / NFs"
-                    value={
-                      fiscalDocument.item_count !== null ? String(fiscalDocument.item_count) : "—"
-                    }
-                  />
-                </div>
-
-                {fiscalDocument.nfe_keys.length > 0 ? (
-                  <section>
-                    <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      NF-e vinculadas ao CT-e
-                    </h4>
-                    <div className="space-y-1">
-                      {fiscalDocument.nfe_keys.map((key) => (
-                        <div
-                          key={key}
-                          className="break-all rounded-md bg-muted/40 px-3 py-2 font-mono text-xs"
-                        >
-                          {key}
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                ) : null}
-
-                <Separator />
-
-                <section className="space-y-2">
-                  <h4 className="text-sm font-semibold">Contrato vinculado</h4>
-                  {isAdmin ? (
-                    <div className="flex flex-wrap gap-2">
-                      <Select value={linkContract} onValueChange={setLinkContract}>
-                        <SelectTrigger className="w-80">
-                          <SelectValue placeholder="Sem vínculo" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">Sem vínculo</SelectItem>
-                          {contracts.map((contract) => (
-                            <SelectItem key={contract.id} value={contract.id}>
-                              NF {contract.nf_number} · {contract.carrier_name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        variant="outline"
-                        onClick={() =>
-                          linkMutation.mutate({ id: fiscalDocument.id, contractId: linkContract })
-                        }
-                        disabled={linkMutation.isPending}
-                      >
-                        <Link2 className="mr-1 h-4 w-4" /> Vincular
-                      </Button>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      {fiscalDocument.contract_id
-                        ? `NF ${contractsById.get(fiscalDocument.contract_id)?.nf_number ?? fiscalDocument.contract_id}`
-                        : "Sem vínculo"}
-                    </p>
-                  )}
-                </section>
-
-                {fiscalDocument.has_xml ? (
-                  <Button variant="outline" onClick={() => downloadXml(fiscalDocument)}>
-                    <Download className="mr-1 h-4 w-4" /> Baixar XML
+            <EmptyState
+              icon={Files}
+              title="Nenhum documento fiscal ainda"
+              description="Importe os XMLs de NF-e e CT-e para guardar e ligar às contratações."
+              action={
+                isAdmin && (
+                  <Button size="sm" onClick={() => setImportOpen(true)}>
+                    <FileUp /> Importar XML
                   </Button>
-                ) : null}
-              </div>
-            </>
-          )}
-        </SheetContent>
-      </Sheet>
+                )
+              }
+            />
+          )
+        }
+      />
+
+      {isAdmin && (
+        <ImportPanel
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          contracts={contracts}
+          onImported={(id) => {
+            void queryClient.invalidateQueries({ queryKey: ["fiscal-documents"] });
+            if (id) setTouchedId(id);
+          }}
+        />
+      )}
+
+      <DocumentPanel
+        id={selectedId}
+        isAdmin={isAdmin}
+        contracts={contracts}
+        onClose={() => setSelectedId(null)}
+        onChanged={setTouchedId}
+      />
     </div>
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
+function DocumentPanel({
+  id,
+  isAdmin,
+  contracts,
+  onClose,
+  onChanged,
+}: {
+  id: string | null;
+  isAdmin: boolean;
+  contracts: ContractItem[];
+  onClose: () => void;
+  onChanged: (id: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const lastId = useRef(id);
+  if (id) lastId.current = id;
+  const shownId = id ?? lastId.current;
+  const [linkContract, setLinkContract] = useState("none");
+
+  const detail = useQuery({
+    queryKey: ["fiscal-document", shownId],
+    queryFn: () =>
+      api.get<{ data: FiscalDocument }>(`/fiscal-documents/${shownId}`).then((r) => r.data),
+    enabled: !!shownId,
+  });
+  const doc = detail.data;
+
+  useEffect(() => {
+    setLinkContract(doc?.contract_id ?? "none");
+  }, [doc?.id, doc?.contract_id]);
+
+  const link = useMutation({
+    mutationFn: ({ docId, contractId }: { docId: string; contractId: string }) =>
+      api.patch(`/fiscal-documents/${docId}/contract`, {
+        contract_id: contractId === "none" ? null : contractId,
+      }),
+    onSuccess: (_d, v) => {
+      void queryClient.invalidateQueries({ queryKey: ["fiscal-documents"] });
+      void queryClient.invalidateQueries({ queryKey: ["fiscal-document", v.docId] });
+      onChanged(v.docId);
+      toast.success(v.contractId === "none" ? "Vínculo removido." : "Documento vinculado.");
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const linked = doc?.contract_id ? contracts.find((c) => c.id === doc.contract_id) : null;
+
   return (
-    <div>
-      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
-      <div className="font-medium">{value}</div>
-    </div>
+    <DetailPanel
+      open={!!id}
+      onOpenChange={(o) => !o && onClose()}
+      size="lg"
+      title={
+        doc
+          ? `${fiscalTypeLabel(doc.type)} ${doc.number ?? ""}${doc.series ? ` / ${doc.series}` : ""}`
+          : "Documento"
+      }
+      badge={doc && <StatusBadge status={doc.status} />}
+      description={
+        doc && `${fiscalStatusLabel(doc.status)} · emitido em ${fmtDateTime(doc.issued_at)}`
+      }
+      footer={
+        doc?.has_xml && (
+          <Button
+            variant="outline"
+            onClick={() =>
+              downloadFromApi(
+                `/fiscal-documents/${doc.id}/xml`,
+                doc.xml_name ?? `${doc.type.toLowerCase()}-${doc.number ?? doc.id}.xml`,
+              ).catch(() => toast.error("Erro ao baixar o XML."))
+            }
+          >
+            <Download /> Baixar XML
+          </Button>
+        )
+      }
+    >
+      {detail.isLoading || !doc ? (
+        <div className="space-y-4">
+          <Skeleton className="h-16" />
+          <Skeleton className="h-32" />
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <section className="rounded-lg border bg-surface-sunken/60 p-3">
+            <div className="flex items-center justify-between">
+              <p className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+                Chave de acesso
+              </p>
+              <CopyButton value={doc.access_key} label="Copiar chave" />
+            </div>
+            <p className="num mt-1 break-all font-mono text-sm leading-relaxed">
+              {groupKey(doc.access_key)}
+            </p>
+          </section>
+
+          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            <DetailRow label="Emitente">{doc.issuer_name ?? "—"}</DetailRow>
+            <DetailRow label="CNPJ emitente">
+              <span className="num">{doc.issuer_cnpj ?? "—"}</span>
+            </DetailRow>
+            <DetailRow label="Destinatário">{doc.recipient_name ?? "—"}</DetailRow>
+            <DetailRow label="Valor total">
+              <span className="num font-medium">
+                {doc.total_value !== null ? fmtCurr(doc.total_value) : "—"}
+              </span>
+            </DetailRow>
+            <DetailRow label="Peso">
+              <span className="num">{doc.weight !== null ? `${doc.weight} kg` : "—"}</span>
+            </DetailRow>
+            <DetailRow label="Itens / NFs">
+              <span className="num">{doc.item_count ?? "—"}</span>
+            </DetailRow>
+          </dl>
+
+          {doc.nfe_keys.length > 0 && (
+            <section className="space-y-2">
+              <h3 className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+                NF-e transportadas por este CT-e
+              </h3>
+              <ul className="space-y-1">
+                {doc.nfe_keys.map((key) => (
+                  <li
+                    key={key}
+                    className="flex items-center gap-2 rounded-md bg-surface-sunken px-3 py-1.5"
+                  >
+                    <span className="min-w-0 flex-1 break-all font-mono text-xs">
+                      {groupKey(key)}
+                    </span>
+                    <CopyButton value={key} label="Copiar chave" />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className="space-y-2">
+            <h3 className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+              Contratação vinculada
+            </h3>
+            {isAdmin ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Select value={linkContract} onValueChange={setLinkContract}>
+                  <SelectTrigger className="w-full sm:w-80" aria-label="Contratação">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Sem vínculo</SelectItem>
+                    {contracts.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        NF {c.nf_number} · {c.carrier_name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  variant="outline"
+                  onClick={() => link.mutate({ docId: doc.id, contractId: linkContract })}
+                  disabled={link.isPending || linkContract === (doc.contract_id ?? "none")}
+                >
+                  {link.isPending ? <Loader2 className="animate-spin" /> : <Link2 />}
+                  Salvar vínculo
+                </Button>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {linked ? `NF ${linked.nf_number} · ${linked.carrier_name}` : "Sem vínculo"}
+              </p>
+            )}
+          </section>
+        </div>
+      )}
+    </DetailPanel>
   );
 }

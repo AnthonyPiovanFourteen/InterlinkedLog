@@ -1,12 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2, Plus, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -14,18 +12,20 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PageHeader } from "@/shared/components/molecules/PageHeader";
 import { StatusBadge } from "@/shared/components/atoms/StatusBadge";
+import { HexAvatar } from "@/shared/components/atoms/HexAvatar";
+import { EmptyState } from "@/shared/components/molecules/EmptyState";
+import { Field } from "@/shared/components/molecules/Field";
+import { DataTable, type Column } from "@/shared/components/organisms/DataTable";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/lib/api";
 
@@ -43,123 +43,209 @@ interface UserItem {
   last_access_at: string | null;
 }
 
+interface NewUser {
+  name: string;
+  email: string;
+  password: string;
+  role: string;
+}
+
+const EMPTY: NewUser = { name: "", email: "", password: "", role: "Usuário" };
+
+function validate(f: NewUser): Partial<Record<keyof NewUser, string>> {
+  const e: Partial<Record<keyof NewUser, string>> = {};
+  if (!f.name.trim()) e.name = "Informe o nome.";
+  if (!/^\S+@\S+\.\S+$/.test(f.email)) e.email = "Informe um e-mail válido.";
+  if (f.password.length < 6) e.password = "A senha precisa de pelo menos 6 caracteres.";
+  return e;
+}
+
 function UsuariosPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<NewUser>(EMPTY);
+  const [touched, setTouched] = useState(false);
+  const [createdId, setCreatedId] = useState<string | null>(null);
+
   const { data, isLoading } = useQuery({
     queryKey: ["users"],
     queryFn: () => api.get<{ data: UserItem[] }>("/users").then((r) => r.data),
   });
 
+  const create = useMutation({
+    mutationFn: (body: NewUser) =>
+      api.post<{ data?: { id?: string }; id?: string }>("/users", body),
+    onSuccess: (res) => {
+      setOpen(false);
+      setCreatedId(res?.data?.id ?? res?.id ?? null);
+      void queryClient.invalidateQueries({ queryKey: ["users"] });
+      toast.success(`${form.name.split(" ")[0]} agora tem acesso à plataforma.`);
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const errors = touched ? validate(form) : {};
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setTouched(true);
+    if (Object.keys(validate(form)).length > 0) return;
+    create.mutate(form);
+  };
+
+  const openDialog = () => {
+    setForm(EMPTY);
+    setTouched(false);
+    setOpen(true);
+  };
+
+  const columns: Column<UserItem>[] = [
+    {
+      id: "nome",
+      header: "Nome",
+      cell: (u) => (
+        <span className="flex items-center gap-2.5">
+          <HexAvatar name={u.name} className="h-7 w-8" />
+          <span className="font-medium">{u.name}</span>
+          {u.id === user?.id && (
+            <span className="rounded-full bg-primary/10 px-1.5 text-2xs font-medium text-primary">
+              você
+            </span>
+          )}
+        </span>
+      ),
+      sortValue: (u) => u.name,
+    },
+    {
+      id: "email",
+      header: "E-mail",
+      cell: (u) => <span className="text-muted-foreground">{u.email}</span>,
+      sortValue: (u) => u.email,
+    },
+    { id: "papel", header: "Papel", cell: (u) => u.role, sortValue: (u) => u.role },
+    {
+      id: "status",
+      header: "Status",
+      cell: (u) => <StatusBadge status={u.status} />,
+      sortValue: (u) => u.status,
+      mobile: "trailing",
+    },
+    {
+      id: "acesso",
+      header: "Último acesso",
+      cell: (u) => <span className="num text-muted-foreground">{u.last_access_at ?? "—"}</span>,
+      sortValue: (u) => u.last_access_at,
+    },
+  ];
+
   return (
-    <div className="space-y-5">
+    <div>
       <PageHeader
         title="Usuários"
-        subtitle="Membros da sua organização."
+        subtitle="Membros da sua organização e o que cada um pode acessar."
         actions={
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button>
-                <Plus className="mr-1 h-4 w-4" /> Novo Usuário
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-md">
-              <DialogHeader>
-                <DialogTitle>Convidar usuário</DialogTitle>
-                <DialogDescription>Defina nome, e-mail e papel de acesso.</DialogDescription>
-              </DialogHeader>
-              <div className="space-y-3 py-2">
-                <div className="space-y-1.5">
-                  <Label>Nome</Label>
-                  <Input id="uname" placeholder="Nome completo" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>E-mail</Label>
-                  <Input id="uemail" type="email" placeholder="nome@empresa.com" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Senha</Label>
-                  <Input id="upass" type="password" placeholder="Mínimo 6 caracteres" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Role</Label>
-                  <select
-                    id="urole"
-                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  >
-                    <option value="Usuário">Usuário</option>
-                    <option value="Admin">Admin</option>
-                  </select>
-                </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setOpen(false)}>
-                  Cancelar
-                </Button>
-                <Button
-                  onClick={async () => {
-                    const name = (document.getElementById("uname") as HTMLInputElement)?.value;
-                    const email = (document.getElementById("uemail") as HTMLInputElement)?.value;
-                    const password = (document.getElementById("upass") as HTMLInputElement)?.value;
-                    const role = (document.getElementById("urole") as HTMLSelectElement)?.value;
-                    try {
-                      await api.post("/users", { name, email, password, role });
-                      setOpen(false);
-                      queryClient.invalidateQueries({ queryKey: ["users"] });
-                      toast.success("Usuário criado com sucesso.");
-                    } catch (err: unknown) {
-                      toast.error(err instanceof Error ? err.message : String(err));
-                    }
-                  }}
-                >
-                  Enviar convite
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+          <Button onClick={openDialog}>
+            <Plus /> Novo usuário
+          </Button>
         }
       />
-      <Card className="border-border/70 shadow-none">
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>Nome</TableHead>
-                <TableHead>E-mail</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Último acesso</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
-                    Carregando...
-                  </TableCell>
-                </TableRow>
-              ) : (
-                (data ?? []).map((u) => (
-                  <TableRow key={u.id}>
-                    <TableCell>
-                      <span className="font-medium">{u.name}</span>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{u.email}</TableCell>
-                    <TableCell>{u.role}</TableCell>
-                    <TableCell>
-                      <StatusBadge status={u.status} />
-                    </TableCell>
-                    <TableCell className="text-muted-foreground tabular-nums">
-                      {u.last_access_at ?? "—"}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+
+      <DataTable
+        data={data}
+        columns={columns}
+        rowKey={(u) => u.id}
+        loading={isLoading}
+        caption="Usuários"
+        initialSort={{ id: "nome", dir: "asc" }}
+        highlightKey={createdId}
+        empty={
+          <EmptyState
+            icon={Users}
+            title="Só você por aqui"
+            description="Adicione quem cota, contrata ou acompanha fretes na sua empresa."
+            action={
+              <Button size="sm" onClick={openDialog}>
+                <UserPlus /> Adicionar usuário
+              </Button>
+            }
+          />
+        }
+      />
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={submit} noValidate className="space-y-5">
+            <DialogHeader>
+              <DialogTitle>Novo usuário</DialogTitle>
+              <DialogDescription>
+                A pessoa entra com este e-mail e a senha que você definir.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <Field label="Nome" required error={errors.name}>
+                <Input
+                  autoFocus
+                  autoComplete="off"
+                  placeholder="Nome completo"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                />
+              </Field>
+              <Field label="E-mail" required error={errors.email}>
+                <Input
+                  type="email"
+                  autoComplete="off"
+                  placeholder="nome@empresa.com"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                />
+              </Field>
+              <Field
+                label="Senha inicial"
+                required
+                error={errors.password}
+                hint="Mínimo de 6 caracteres."
+              >
+                <Input
+                  type="password"
+                  autoComplete="new-password"
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                />
+              </Field>
+              <Field
+                label="Papel"
+                controlId="novo-usuario-papel"
+                hint={
+                  form.role === "Admin"
+                    ? "Vê faturas, usuários, auditoria e logs."
+                    : "Cota, contrata e acompanha fretes."
+                }
+              >
+                <Select value={form.role} onValueChange={(role) => setForm({ ...form, role })}>
+                  <SelectTrigger id="novo-usuario-papel">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Usuário">Usuário</SelectItem>
+                    <SelectItem value="Admin">Admin</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={create.isPending}>
+                {create.isPending && <Loader2 className="animate-spin" />}
+                Adicionar usuário
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

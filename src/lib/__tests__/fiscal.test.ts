@@ -18,3 +18,12 @@ describe("fiscal", () => {
     expect(shortAccessKey("123")).toBe("123");
   });
 });
+
+describe("detectFiscalType", () => {
+  it("reconhece NF-e e CT-e pelo elemento raiz", async () => {
+    const { detectFiscalType } = await import("../fiscal");
+    expect(detectFiscalType('<?xml version="1.0"?><nfeProc versao="4.00"><NFe>')).toBe("NFE");
+    expect(detectFiscalType('<?xml version="1.0"?><cteProc versao="4.00"><CTe>')).toBe("CTE");
+    expect(detectFiscalType("<html><body>nada</body></html>")).toBeNull();
+  });
+});

@@ -77,7 +77,7 @@ export function ChatThread({
                 "max-w-[85%] whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm",
                 fromUser && "bg-muted",
                 m.author === "assistente" && "bg-primary/10",
-                m.author === "atendente" && "bg-emerald-500/15",
+                m.author === "atendente" && "bg-success/15",
               )}
             >
               {!fromUser && (

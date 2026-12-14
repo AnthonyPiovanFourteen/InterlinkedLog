@@ -29,6 +29,11 @@ declare module "react-simple-maps" {
     stroke?: string;
     strokeWidth?: number;
     strokeLinecap?: string;
+    strokeOpacity?: number;
+    strokeDasharray?: string;
+    pathLength?: number;
+    className?: string;
+    style?: Record<string, any>;
   }
 
   interface ZoomableGroupProps {
@@ -40,6 +45,8 @@ declare module "react-simple-maps" {
   export const ComposableMap: ComponentType<{
     projection?: string;
     projectionConfig?: Record<string, any>;
+    width?: number;
+    height?: number;
     style?: Record<string, any>;
     children?: ReactNode;
   }>;

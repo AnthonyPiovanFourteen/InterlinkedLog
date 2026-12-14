@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useAnimationControls } from "motion/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -62,6 +63,21 @@ export function NotificationBell() {
   const count = countQuery.data ?? 0;
   const notifications = listQuery.data ?? [];
 
+  // Balança o sino uma vez quando chega notificação nova — nunca em loop,
+  // e não na primeira carga (o usuário acabou de abrir a página).
+  const bell = useAnimationControls();
+  const prevCount = useRef<number | null>(null);
+  useEffect(() => {
+    if (countQuery.data === undefined) return;
+    if (prevCount.current !== null && count > prevCount.current) {
+      void bell.start({
+        rotate: [0, -14, 11, -7, 4, 0],
+        transition: { duration: 0.6, ease: "easeOut" },
+      });
+    }
+    prevCount.current = count;
+  }, [count, countQuery.data, bell]);
+
   return (
     <>
       <Button
@@ -70,14 +86,25 @@ export function NotificationBell() {
         size="icon"
         className="relative h-8 w-8"
         onClick={() => setOpen(true)}
-        aria-label="Notificações"
+        aria-label={count > 0 ? `Notificações: ${count} não lidas` : "Notificações"}
       >
-        <Bell className="h-4 w-4 text-muted-foreground" />
-        {count > 0 ? (
-          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-semibold text-destructive-foreground">
-            {count > 9 ? "9+" : count}
-          </span>
-        ) : null}
+        <motion.span animate={bell} style={{ originY: 0.15 }} className="inline-flex">
+          <Bell className="h-4 w-4 text-muted-foreground" />
+        </motion.span>
+        <AnimatePresence>
+          {count > 0 && (
+            <motion.span
+              key="badge"
+              initial={{ scale: 0.4, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.4, opacity: 0 }}
+              transition={{ type: "spring", stiffness: 600, damping: 30 }}
+              className="num absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-semibold text-destructive-foreground ring-2 ring-background"
+            >
+              {count > 9 ? "9+" : count}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </Button>
 
       <Sheet open={open} onOpenChange={setOpen}>

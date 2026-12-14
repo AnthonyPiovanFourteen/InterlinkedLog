@@ -31,7 +31,7 @@ export function remainingInvoiceAmount(invoice: {
   return Math.max(0, Math.round((invoice.approved_total - invoice.paid_total) * 100) / 100);
 }
 
-function localDateISO(date: Date): string {
+export function localDateISO(date: Date = new Date()): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");

@@ -1,18 +1,15 @@
+import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { ScrollText, SearchX } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/shared/components/molecules/PageHeader";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/shared/components/atoms/StatusBadge";
+import { EmptyState } from "@/shared/components/molecules/EmptyState";
+import { FilterChips, SearchInput } from "@/shared/components/molecules/ListToolbar";
+import { DataTable, type Column } from "@/shared/components/organisms/DataTable";
 import { api } from "@/lib/api";
-import { cn, fmtDate } from "@/lib/utils";
+import { fmtDate } from "@/lib/utils";
 
 interface LogItem {
   id: string;
@@ -22,11 +19,43 @@ interface LogItem {
   message: string;
 }
 
-const levelColors: Record<string, string> = {
-  INFO: "bg-blue-500/15 text-blue-600 border-blue-500/25",
-  WARNING: "bg-amber-500/15 text-amber-600 border-amber-500/25",
-  ERROR: "bg-red-500/15 text-red-600 border-red-500/25",
-};
+type LevelFilter = "all" | "ERROR" | "WARNING" | "INFO";
+
+const columns: Column<LogItem>[] = [
+  {
+    id: "data",
+    header: "Data",
+    cell: (l) => (
+      <span className="num whitespace-nowrap text-muted-foreground">{fmtDate(l.created_at)}</span>
+    ),
+    sortValue: (l) => l.created_at,
+    className: "w-32",
+  },
+  {
+    id: "nivel",
+    header: "Nível",
+    cell: (l) => <StatusBadge status={l.level} />,
+    sortValue: (l) => l.level,
+    className: "w-28",
+    mobile: "trailing",
+  },
+  {
+    id: "evento",
+    header: "Evento",
+    cell: (l) => <span className="font-medium">{l.event}</span>,
+    sortValue: (l) => l.event,
+    mobile: "title",
+  },
+  {
+    id: "mensagem",
+    header: "Mensagem",
+    cell: (l) => (
+      <span className="block max-w-[480px] truncate text-muted-foreground" title={l.message}>
+        {l.message}
+      </span>
+    ),
+  },
+];
 
 export const Route = createFileRoute("/logs")({
   head: () => ({ meta: [{ title: "Logs · InterlinkedLog" }] }),
@@ -34,6 +63,9 @@ export const Route = createFileRoute("/logs")({
 });
 
 function LogsPage() {
+  const [level, setLevel] = useState<LevelFilter>("all");
+  const [search, setSearch] = useState("");
+
   const { data, isLoading } = useQuery({
     queryKey: ["system-logs"],
     queryFn: async () => {
@@ -46,64 +78,82 @@ function LogsPage() {
     },
   });
 
-  const items = data ?? [];
+  const all = data ?? [];
+  const count = (lv: string) => all.filter((l) => l.level === lv).length;
+
+  const items = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return all.filter(
+      (l) =>
+        (level === "all" || l.level === level) &&
+        (!q || l.event?.toLowerCase().includes(q) || l.message?.toLowerCase().includes(q)),
+    );
+  }, [all, level, search]);
+
+  const filtered = level !== "all" || search !== "";
 
   return (
-    <div className="space-y-5">
-      <PageHeader title="Logs" subtitle="Eventos do sistema e atividade dos usuários." />
+    <div>
+      <PageHeader
+        title="Logs"
+        subtitle="Eventos do sistema e atividade dos usuários."
+        toolbar={
+          <>
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder="Buscar evento ou mensagem"
+            />
+            <FilterChips
+              label="Filtrar por nível"
+              value={level}
+              onChange={setLevel}
+              options={[
+                { value: "all", label: "Todos", count: all.length },
+                { value: "ERROR", label: "Erros", count: count("ERROR") },
+                { value: "WARNING", label: "Alertas", count: count("WARNING") },
+                { value: "INFO", label: "Info", count: count("INFO") },
+              ]}
+            />
+          </>
+        }
+      />
 
-      <Card className="border-border/70 shadow-none">
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>Data</TableHead>
-                <TableHead>Nível</TableHead>
-                <TableHead>Evento</TableHead>
-                <TableHead>Mensagem</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center py-8 text-muted-foreground">
-                    Carregando...
-                  </TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center py-8 text-muted-foreground">
-                    Nenhum log encontrado.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((l) => (
-                  <TableRow key={l.id}>
-                    <TableCell className="text-muted-foreground tabular-nums whitespace-nowrap">
-                      {fmtDate(l.created_at)}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          "font-medium border px-2 py-0.5 text-[11px]",
-                          levelColors[l.level] ?? "bg-muted text-muted-foreground",
-                        )}
-                      >
-                        {l.level}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-medium">{l.event}</TableCell>
-                    <TableCell className="text-muted-foreground max-w-[400px] truncate">
-                      {l.message}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+      <DataTable
+        data={items}
+        columns={columns}
+        rowKey={(l) => l.id}
+        loading={isLoading}
+        caption="Logs do sistema"
+        initialSort={{ id: "data", dir: "desc" }}
+        pageSize={25}
+        empty={
+          filtered ? (
+            <EmptyState
+              icon={SearchX}
+              title="Nenhum evento com esses filtros"
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setLevel("all");
+                    setSearch("");
+                  }}
+                >
+                  Limpar filtros
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={ScrollText}
+              title="Nenhum evento registrado"
+              description="Logins, importações e integrações com transportadoras aparecem aqui."
+            />
+          )
+        }
+      />
     </div>
   );
 }

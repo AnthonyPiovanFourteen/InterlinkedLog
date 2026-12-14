@@ -1,18 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import {
-  LayoutDashboard,
-  FileText,
-  ClipboardCheck,
-  MapPin,
-  Files,
-  Headset,
-  Receipt,
-  Truck,
-  Users,
-  ShieldCheck,
-  ScrollText,
-  LogOut,
-} from "lucide-react";
+import { LayoutGroup, motion } from "motion/react";
 import {
   Sidebar,
   SidebarContent,
@@ -24,38 +11,22 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { useAuth } from "@/hooks/use-auth";
-
-const principais = [
-  { title: "Painel", url: "/", icon: LayoutDashboard },
-  { title: "Cotações", url: "/cotacoes", icon: FileText },
-  { title: "Contratações", url: "/contratacoes", icon: ClipboardCheck },
-  { title: "Rastreamento", url: "/rastreamento", icon: MapPin },
-  { title: "Documentos", url: "/documentos", icon: Files },
-  { title: "Atendimento", url: "/atendimento", icon: Headset },
-];
-
-const cadastros = [{ title: "Transportadoras", url: "/transportadoras", icon: Truck }];
-
-const financeiro = [{ title: "Faturas", url: "/faturas", icon: Receipt }];
-
-const sistema = [
-  { title: "Usuários", url: "/usuarios", icon: Users },
-  { title: "Auditoria", url: "/auditoria", icon: ShieldCheck },
-  { title: "Logs", url: "/logs", icon: ScrollText },
-];
+import { isActivePath, visibleGroups } from "@/shared/navigation";
+import { UserMenu } from "@/shared/components/organisms/UserMenu";
+import { spring } from "@/shared/motion";
 
 export function AppSidebar() {
-  const { user, logout, isAdmin } = useAuth();
+  const { isAdmin } = useAuth();
+  const { isMobile, setOpenMobile } = useSidebar();
   const currentPath = useRouterState({ select: (s) => s.location.pathname });
-  const isActive = (path: string) =>
-    path === "/" ? currentPath === "/" : currentPath.startsWith(path);
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="border-b border-sidebar-border px-3 py-3">
-        <Link to="/" className="flex items-center gap-2">
+      <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-3">
+        <Link to="/" className="flex items-center gap-2.5 rounded-md">
           <img
             src="/logo-mark.png"
             alt=""
@@ -63,102 +34,63 @@ export function AppSidebar() {
             className="h-8 w-8 shrink-0 object-contain"
           />
           <div className="flex flex-col leading-tight group-data-[collapsible=icon]:hidden">
-            <span className="text-sm font-semibold tracking-tight">InterlinkedLog</span>
-            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-              Painel de Controle
+            <span className="text-sm font-semibold tracking-tight">
+              Interlinked<span className="text-primary">Log</span>
             </span>
+            <span className="text-2xs text-muted-foreground">Gestão de fretes</span>
           </div>
         </Link>
       </SidebarHeader>
 
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Principal</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {principais.map((item) => (
-                <SidebarMenuItem key={item.url}>
-                  <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
-                    <Link to={item.url}>
-                      <item.icon />
-                      <span>{item.title}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <SidebarGroup>
-          <SidebarGroupLabel>Cadastros</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {cadastros.map((item) => (
-                <SidebarMenuItem key={item.url}>
-                  <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
-                    <Link to={item.url}>
-                      <item.icon />
-                      <span>{item.title}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        {isAdmin && (
-          <SidebarGroup>
-            <SidebarGroupLabel>Financeiro</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {financeiro.map((item) => (
-                  <SidebarMenuItem key={item.url}>
-                    <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
-                      <Link to={item.url}>
-                        <item.icon />
-                        <span>{item.title}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-
-        {isAdmin && (
-          <SidebarGroup>
-            <SidebarGroupLabel>Administração</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {sistema.map((item) => (
-                  <SidebarMenuItem key={item.url}>
-                    <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
-                      <Link to={item.url}>
-                        <item.icon />
-                        <span>{item.title}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
+      <SidebarContent className="gap-0 py-1">
+        {/* Um único LayoutGroup: o realce do item ativo desliza entre grupos. */}
+        <LayoutGroup id="sidebar-nav">
+          {visibleGroups(isAdmin).map((group) => (
+            <SidebarGroup key={group.label} className="py-1.5">
+              <SidebarGroupLabel className="text-2xs uppercase tracking-wider">
+                {group.label}
+              </SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {group.items.map((item) => {
+                    const active = isActivePath(currentPath, item.url);
+                    return (
+                      <SidebarMenuItem key={item.url}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={active}
+                          tooltip={item.title}
+                          className="relative isolate transition-colors duration-(--dur-fast) hover:bg-sidebar-accent/55 data-[active=true]:bg-transparent data-[active=true]:text-sidebar-accent-foreground"
+                        >
+                          <Link to={item.url} onClick={() => isMobile && setOpenMobile(false)}>
+                            {active && (
+                              <motion.span
+                                layoutId="sidebar-active"
+                                transition={spring.snappy}
+                                aria-hidden="true"
+                                className="absolute inset-0 -z-10 rounded-md bg-sidebar-accent"
+                              >
+                                <span className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-sidebar-primary group-data-[collapsible=icon]:hidden" />
+                              </motion.span>
+                            )}
+                            <item.icon />
+                            <span>{item.title}</span>
+                          </Link>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ))}
+        </LayoutGroup>
       </SidebarContent>
 
       <SidebarFooter className="border-t border-sidebar-border">
-        <div className="px-3 py-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-          {user?.name} · {user?.role}
-        </div>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton onClick={logout} tooltip="Sair">
-              <LogOut />
-              <span>Sair</span>
-            </SidebarMenuButton>
+            <UserMenu />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>

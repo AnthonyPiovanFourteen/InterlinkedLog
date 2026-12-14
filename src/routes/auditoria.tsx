@@ -1,21 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { SearchX, ShieldCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/shared/components/molecules/PageHeader";
-import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/shared/components/molecules/EmptyState";
+import { FilterChips, SearchInput } from "@/shared/components/molecules/ListToolbar";
+import { DataTable, type Column } from "@/shared/components/organisms/DataTable";
 import { api } from "@/lib/api";
 import { fmtDate } from "@/lib/utils";
+import { entityLabel } from "@/lib/audit";
+import { AuditDetailPanel } from "@/features/auditoria/AuditDetailPanel";
 
 interface AuditItem {
   id: string;
@@ -23,8 +18,48 @@ interface AuditItem {
   user_name: string;
   module: string;
   action: string;
-  entity: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  old_values: unknown;
+  new_values: unknown;
 }
+
+const columns: Column<AuditItem>[] = [
+  {
+    id: "data",
+    header: "Data",
+    cell: (i) => (
+      <span className="num whitespace-nowrap text-muted-foreground">{fmtDate(i.created_at)}</span>
+    ),
+    sortValue: (i) => i.created_at,
+    className: "w-32",
+  },
+  {
+    id: "usuario",
+    header: "Usuário",
+    cell: (i) => <span className="font-medium">{i.user_name}</span>,
+    sortValue: (i) => i.user_name,
+    mobile: "title",
+  },
+  {
+    id: "modulo",
+    header: "Módulo",
+    cell: (i) => (
+      <span className="inline-flex rounded-md border bg-surface-sunken px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">
+        {i.module}
+      </span>
+    ),
+    sortValue: (i) => i.module,
+    mobile: "trailing",
+  },
+  { id: "acao", header: "Ação", cell: (i) => i.action, sortValue: (i) => i.action },
+  {
+    id: "entidade",
+    header: "Entidade",
+    cell: (i) => <span className="text-muted-foreground">{entityLabel(i.entity_type)}</span>,
+    sortValue: (i) => i.entity_type,
+  },
+];
 
 export const Route = createFileRoute("/auditoria")({
   head: () => ({ meta: [{ title: "Auditoria · InterlinkedLog" }] }),
@@ -33,6 +68,8 @@ export const Route = createFileRoute("/auditoria")({
 
 function AuditoriaPage() {
   const [filter, setFilter] = useState("");
+  const [module, setModule] = useState("all");
+  const [selected, setSelected] = useState<AuditItem | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ["audit-logs"],
@@ -46,80 +83,94 @@ function AuditoriaPage() {
     },
   });
 
+  // Os módulos com mais registros viram atalhos de filtro.
+  const moduleOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const i of data ?? []) counts.set(i.module, (counts.get(i.module) ?? 0) + 1);
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    return [
+      { value: "all", label: "Todos", count: data?.length ?? 0 },
+      ...top.map(([m, n]) => ({ value: m, label: m, count: n })),
+    ];
+  }, [data]);
+
   const items = useMemo(() => {
-    if (!data) return [];
-    const sorted = [...data]
-      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-      .slice(0, 50);
-    if (!filter) return sorted;
-    const q = filter.toLowerCase();
-    return sorted.filter(
+    const q = filter.trim().toLowerCase();
+    return (data ?? []).filter(
       (i) =>
-        i.user_name?.toLowerCase().includes(q) ||
-        i.module?.toLowerCase().includes(q) ||
-        i.action?.toLowerCase().includes(q) ||
-        i.entity?.toLowerCase().includes(q),
+        (module === "all" || i.module === module) &&
+        (!q ||
+          i.user_name?.toLowerCase().includes(q) ||
+          i.module?.toLowerCase().includes(q) ||
+          i.action?.toLowerCase().includes(q) ||
+          entityLabel(i.entity_type).toLowerCase().includes(q)),
     );
-  }, [data, filter]);
+  }, [data, filter, module]);
+
+  const filtered = filter !== "" || module !== "all";
 
   return (
-    <div className="space-y-5">
-      <PageHeader title="Auditoria" subtitle="Trilha de alterações sensíveis nos dados." />
+    <div>
+      <PageHeader
+        title="Auditoria"
+        subtitle="Trilha de alterações sensíveis nos dados."
+        toolbar={
+          <>
+            <SearchInput
+              value={filter}
+              onChange={setFilter}
+              placeholder="Buscar usuário, ação ou entidade"
+            />
+            {moduleOptions.length > 2 && (
+              <FilterChips
+                label="Filtrar por módulo"
+                options={moduleOptions}
+                value={module}
+                onChange={setModule}
+              />
+            )}
+          </>
+        }
+      />
 
-      <div className="relative max-w-sm">
-        <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-        <Input
-          placeholder="Filtrar..."
-          className="pl-8"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-      </div>
-
-      <Card className="border-border/70 shadow-none">
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>Data</TableHead>
-                <TableHead>Usuário</TableHead>
-                <TableHead>Módulo</TableHead>
-                <TableHead>Ação</TableHead>
-                <TableHead>Entidade</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
-                    Carregando...
-                  </TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
-                    Nenhum registro de auditoria encontrado.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell className="text-muted-foreground tabular-nums whitespace-nowrap">
-                      {fmtDate(item.created_at)}
-                    </TableCell>
-                    <TableCell className="font-medium">{item.user_name}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{item.module}</Badge>
-                    </TableCell>
-                    <TableCell>{item.action}</TableCell>
-                    <TableCell className="text-muted-foreground">{item.entity}</TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+      <DataTable
+        data={items}
+        columns={columns}
+        rowKey={(i) => i.id}
+        loading={isLoading}
+        caption="Registros de auditoria"
+        initialSort={{ id: "data", dir: "desc" }}
+        pageSize={25}
+        onRowClick={setSelected}
+        rowActionLabel={(i) => `Ver alteração de ${i.user_name} em ${i.module}`}
+        empty={
+          filtered ? (
+            <EmptyState
+              icon={SearchX}
+              title="Nenhum registro com esses filtros"
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setFilter("");
+                    setModule("all");
+                  }}
+                >
+                  Limpar filtros
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={ShieldCheck}
+              title="Nenhuma alteração registrada"
+              description="Edições de transportadoras, tabelas de frete, faturas e usuários aparecem aqui."
+            />
+          )
+        }
+      />
+      <AuditDetailPanel item={selected} onClose={() => setSelected(null)} />
     </div>
   );
 }
