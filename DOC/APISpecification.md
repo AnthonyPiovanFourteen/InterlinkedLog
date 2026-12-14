@@ -2,11 +2,12 @@
 
 ## Autenticação de endpoints
 
-Todos os endpoints (exceto `POST /login` e `POST /tracking/webhook`) exigem o
-header `Authorization: Bearer {token}`. O webhook de entrada usa o token próprio
-da empresa no header `X-Webhook-Token`. O token de sessão é um UUID de 64
-caracteres hexadecimais gerado no login e armazenado em `localStorage` pelo
-frontend.
+Todos os endpoints (exceto `POST /login` e `POST /tracking/webhook`) exigem
+autenticação. O navegador usa o cookie `httpOnly` `auth_token` e envia o
+`X-CSRF-Token` (cookie `csrf_token`) em métodos que alteram estado; clientes de
+API podem usar `Authorization: Bearer {token}` e ficam isentos de CSRF. O login
+devolve `token` para esses clientes e define os cookies para o navegador. O
+webhook de entrada usa o token próprio da empresa no header `X-Webhook-Token`.
 
 Base URL: `/api/v1`
 
@@ -771,7 +772,29 @@ para **RASTREIO**; `in_app` é sempre `true`. A escrita é só de Admin; a leitu
 | PATCH | `/tracking/{contractId}/events/{eventId}` | Registra observação — vale nos dois modos |
 | POST | `/tracking/{contractId}/pod` | Anexa comprovante de entrega (PDF/JPG/PNG, 10 MB) |
 | GET | `/tracking/{contractId}/pod` | Baixa o comprovante |
+| POST | `/tracking/import` | Importa CSV de eventos (Admin, até 1.000 linhas) |
 | POST | `/tracking/webhook-token` | Gera/regenera o token de entrada (Admin) |
+
+### Importação CSV de rastreio
+
+`POST /api/v1/tracking/import` (`multipart/form-data`, Admin) recebe `file` CSV
+de até 2 MB e 1.000 linhas. Cabeçalho obrigatório: `title`, `date`, `time` e ao
+menos um identificador (`contract_id`, `document_number`, `nf_number` ou
+`cte_number`). Opcionais: `observation`, `external_id`.
+
+```csv
+nf_number,title,date,time,observation,external_id
+000123,Coletado,13/12/2026,08:00,Coleta ok,csv-1
+000123,Entregue,13/12/2026,10:30,Recebido,csv-2
+```
+
+Cada linha vira um evento manual idempotente pelo `external_id` (sem ele, o
+sistema deriva um hash). O status só avança e as notificações seguem as regras
+do evento manual. Só contratos em modo manual são aceitos. Resposta:
+
+```json
+{ "data": { "imported": 2, "skipped": 0, "errors": [ { "line": 3, "message": "Contratação não encontrada nesta empresa." } ] } }
+```
 
 ### Webhook de entrada (transportadora/ERP)
 
@@ -1102,7 +1125,8 @@ no log e retentada como as demais.
 | `/fiscal-documents` | FiscalDocumentController | 5 | Requer token (leitura: empresa; upload/vínculo: Admin) |
 | `/notifications` | NotificationController | 4 | Requer token |
 | `/notifications/settings` | NotificationSettingsController | 2 | Requer token (escrita: Admin) |
-| `/tracking` | TrackingController | 5 | Requer token |
+| `/tracking` | TrackingController | 6 | Requer token |
+| `/tracking/import` | TrackingController | 1 | Requer token (Admin) |
 | `/tracking/webhook` | TrackingWebhookController | 1 | Público (`X-Webhook-Token`) |
 | `/tracking/webhook-token` | TrackingWebhookController | 1 | Requer token (Admin) |
 | `/reports` | ReportController | 2 | Requer token |

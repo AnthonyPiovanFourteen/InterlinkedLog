@@ -181,9 +181,8 @@ function DocumentosPage() {
   });
 
   const downloadXml = async (current: FiscalDocument) => {
-    const token = localStorage.getItem("token");
     const res = await fetch(`/api/v1/fiscal-documents/${current.id}/xml`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
     });
     if (!res.ok) {
       toast.error("Erro ao baixar o XML.");

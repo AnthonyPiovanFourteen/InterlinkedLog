@@ -36,6 +36,11 @@ class AuthController extends Controller
             return response()->json(['message' => 'Credenciais inválidas'], 401);
         }
 
+        // O token também vai no cookie httpOnly; o frontend não guarda mais
+        // token no localStorage. O JSON mantém `token` para clientes de API.
+        $minutes = 60 * 24;
+        $csrf = bin2hex(random_bytes(32));
+
         return response()->json([
             'token' => $result['token'],
             'user' => [
@@ -46,15 +51,21 @@ class AuthController extends Controller
                 'company_id' => $result['user']->companyId,
                 'status' => $result['user']->status,
             ],
-        ]);
+        ])
+            ->cookie('auth_token', $result['token'], $minutes, '/', null, $request->isSecure(), true, false, 'lax')
+            ->cookie('csrf_token', $csrf, $minutes, '/', null, $request->isSecure(), false, false, 'lax');
     }
 
     public function logout(Request $request): JsonResponse
     {
-        $token = $request->bearerToken();
-        $this->authService->logout($token);
+        $token = $request->bearerToken() ?: (string) $request->cookie('auth_token');
+        if ($token !== '') {
+            $this->authService->logout($token);
+        }
 
-        return response()->json(['message' => 'Logout realizado com sucesso']);
+        return response()->json(['message' => 'Logout realizado com sucesso'])
+            ->withoutCookie('auth_token')
+            ->withoutCookie('csrf_token');
     }
 
     public function me(Request $request): JsonResponse

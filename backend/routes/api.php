@@ -93,6 +93,7 @@ Route::prefix('v1')->group(function () {
         Route::post('notifications/read-all', [NotificationController::class, 'markAllRead']);
 
         Route::get('tracking', [TrackingController::class, 'index']);
+        Route::post('tracking/import', [TrackingController::class, 'import']);
         Route::get('tracking/{contractId}', [TrackingController::class, 'show']);
         Route::post('tracking/{contractId}/events', [TrackingController::class, 'store']);
         Route::patch('tracking/{contractId}/events/{eventId}', [TrackingController::class, 'annotate']);

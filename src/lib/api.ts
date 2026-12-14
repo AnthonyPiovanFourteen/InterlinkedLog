@@ -1,35 +1,13 @@
 const API_BASE = "/api/v1";
 
-function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("token");
-}
-
-export function setToken(token: string | null) {
-  if (typeof window === "undefined") return;
-  if (token) localStorage.setItem("token", token);
-  else localStorage.removeItem("token");
-}
-
-export function getStoredUser() {
-  if (typeof window === "undefined") return null;
-  const raw = localStorage.getItem("user");
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-export function setStoredUser(user: unknown) {
-  if (typeof window === "undefined") return;
-  if (user) localStorage.setItem("user", JSON.stringify(user));
-  else localStorage.removeItem("user");
+function getCsrfToken(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : null;
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken();
+  const method = (options.method ?? "GET").toUpperCase();
   const isFormData = options.body instanceof FormData;
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -38,10 +16,19 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers["Content-Type"] = "application/json";
   }
   Object.assign(headers, options.headers || {});
-  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  // Cookie httpOnly autentica; o CSRF vai no header (double submit).
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+    const csrf = getCsrfToken();
+    if (csrf) headers["X-CSRF-Token"] = csrf;
+  }
 
   delete options.headers;
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+    credentials: "include",
+  });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     // Erro de validação (422) vem como { errors: { campo: [mensagens] } }:

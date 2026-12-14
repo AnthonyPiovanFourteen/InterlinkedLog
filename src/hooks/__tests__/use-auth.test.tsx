@@ -11,15 +11,21 @@ const USER = {
   status: "Ativo",
 };
 
-function mockFetch(response: { ok: boolean; status?: number; json: unknown }) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue({
-      ok: response.ok,
-      status: response.status ?? (response.ok ? 200 : 500),
-      json: async () => response.json,
-    }),
-  );
+type MockResponse = { ok: boolean; status?: number; json: unknown };
+
+function response({ ok, status, json }: MockResponse) {
+  return {
+    ok,
+    status: status ?? (ok ? 200 : 500),
+    json: async () => json,
+  };
+}
+
+function mockFetch(...responses: MockResponse[]) {
+  const fn = vi.fn();
+  for (const item of responses) fn.mockResolvedValueOnce(response(item));
+  vi.stubGlobal("fetch", fn);
+  return fn;
 }
 
 function renderAuth() {
@@ -36,67 +42,61 @@ describe("useAuth", () => {
     vi.unstubAllGlobals();
   });
 
-  it("login stores token and user in state and localStorage", async () => {
-    mockFetch({ ok: true, json: { token: "token-1", user: USER } });
+  it("login sets user from the cookie session response", async () => {
+    mockFetch(
+      { ok: false, status: 401, json: { message: "Token não informado" } },
+      { ok: true, json: { user: USER } },
+    );
     const { result } = renderAuth();
+    await waitFor(() => expect(result.current.loading).toBe(false));
 
     await act(async () => {
       await result.current.login("admin@interlinked.io", "admin123");
     });
 
     expect(result.current.user).toEqual(USER);
-    expect(result.current.token).toBe("token-1");
     expect(result.current.isAdmin).toBe(true);
-    expect(localStorage.getItem("token")).toBe("token-1");
-    expect(JSON.parse(localStorage.getItem("user") ?? "{}")).toEqual(USER);
+    expect(localStorage.getItem("token")).toBeNull();
   });
 
-  it("logout clears state and localStorage", async () => {
-    localStorage.setItem("token", "token-1");
-    localStorage.setItem("user", JSON.stringify(USER));
-    mockFetch({ ok: true, json: USER });
+  it("logout clears the user", async () => {
+    mockFetch({ ok: true, json: USER }, { ok: true, json: {} });
 
     const { result } = renderAuth();
     await waitFor(() => expect(result.current.user).toEqual(USER));
 
-    mockFetch({ ok: true, json: {} });
     await act(async () => {
       await result.current.logout();
     });
 
     expect(result.current.user).toBeNull();
-    expect(result.current.token).toBeNull();
-    expect(localStorage.getItem("token")).toBeNull();
   });
 
-  it("restores session from stored token via /me", async () => {
-    localStorage.setItem("token", "token-1");
+  it("restores the session from the httpOnly cookie via /me", async () => {
     mockFetch({ ok: true, json: USER });
 
     const { result } = renderAuth();
 
     await waitFor(() => expect(result.current.user).toEqual(USER));
     expect(result.current.loading).toBe(false);
-    expect(JSON.parse(localStorage.getItem("user") ?? "{}")).toEqual(USER);
   });
 
-  it("clears everything when stored token is rejected", async () => {
-    localStorage.setItem("token", "token-invalido");
-    localStorage.setItem("user", JSON.stringify(USER));
+  it("clears the user when /me rejects the session", async () => {
     mockFetch({ ok: false, status: 401, json: { message: "Token inválido ou expirado" } });
 
     const { result } = renderAuth();
 
-    await waitFor(() => expect(result.current.user).toBeNull());
-    expect(result.current.token).toBeNull();
-    expect(result.current.loading).toBe(false);
-    expect(localStorage.getItem("token")).toBeNull();
-    expect(localStorage.getItem("user")).toBeNull();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.user).toBeNull();
   });
 
   it("isAdmin is false for non-admin role", async () => {
-    mockFetch({ ok: true, json: { token: "token-1", user: { ...USER, role: "Usuário" } } });
+    mockFetch(
+      { ok: false, status: 401, json: { message: "Token não informado" } },
+      { ok: true, json: { user: { ...USER, role: "Usuário" } } },
+    );
     const { result } = renderAuth();
+    await waitFor(() => expect(result.current.loading).toBe(false));
 
     await act(async () => {
       await result.current.login("marina@interlinked.io", "admin123");

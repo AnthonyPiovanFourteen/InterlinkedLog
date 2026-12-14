@@ -25,7 +25,7 @@ por webhook e podem devolver ocorrências de rastreio pelo webhook de entrada.
 |---|---|
 | Frontend | React 19 + TanStack Start + TanStack Router/Query + Vite + Tailwind + shadcn/ui + recharts + react-simple-maps |
 | Backend | Laravel 11 (PHP 8.4) + PostgreSQL 18 + dompdf |
-| Autenticação | Token Bearer (gerado no login, persistido no localStorage) |
+| Autenticação | Cookie `httpOnly` + CSRF (o login também devolve token para clientes de API) |
 | Fila | Laravel Queue sobre PostgreSQL (driver `database`), com worker próprio |
 | Integrações | Braspress, Jadlog, Jamef, Loggi e Rodonaves; ViaCEP (CEP) e BrasilAPI (CNPJ) |
 | Atendimento | Chat com IA dentro da plataforma, por qualquer API no formato da OpenAI — OpenRouter ou Google AI Studio, com plano gratuito, reserva automática entre os dois e assistente por regras sem chave |
@@ -243,6 +243,13 @@ cria notificação e aparece no rastreamento. O status só avança: evento atras
 não regride a etapa e contrato cancelado é terminal. O token é guardado como
 hash e só aparece uma vez; gerar outro invalida o anterior. O endpoint é
 público, limitado a 120 requisições por minuto por IP.
+
+**Importação CSV:** o Admin pode subir o relatório de eventos do portal da
+transportadora em `/rastreamento`. Colunas: `contract_id`/`document_number`/
+`nf_number`/`cte_number` (uma delas), `title`, `date` (`AAAA-MM-DD` ou
+`DD/MM/AAAA`), `time` (`HH:MM`), `observation` e `external_id` (opcional; sem
+ele o sistema deriva um hash). Cada linha vira um evento idempotente, o status
+só avança e as notificações seguem as regras do evento manual. Até 1.000 linhas.
 
 **Notificações:** o sino no cabeçalho mostra as notificações da empresa
 (entrega concluída, ocorrência, comprovante e atraso), com contador de não lidas
@@ -685,7 +692,7 @@ docker compose run --rm test            # suíte PHPUnit contra interlinkedlog_t
 ./test-all.sh                           # smoke test HTTP local (usa o build PHP sqlite próprio)
 ```
 
-A suíte tem **362 testes** (unitário, feature, arquitetura), todos rodando em
+A suíte tem **371 testes** (unitário, feature, arquitetura), todos rodando em
 PostgreSQL — o mesmo banco da aplicação. O `interlinkedlog_test` é criado por
 `postgres-init/01-banco-de-testes.sql`, que só roda quando o volume
 `postgres-data` é inicializado. Se ele faltar, crie à mão:

@@ -16,10 +16,17 @@ class TokenAuthMiddleware
 
     public function handle(Request $request, Closure $next)
     {
-        $token = $request->bearerToken();
+        $bearer = $request->bearerToken();
+        $token = $bearer ?: (string) $request->cookie('auth_token');
 
         if (! $token) {
             return response()->json(['message' => 'Token não informado'], 401);
+        }
+
+        // Cookie é autenticação de navegador: exige o token CSRF de
+        // duplo envio. Clientes com Bearer continuam isentos.
+        if ($bearer === null && ! $this->csrfValid($request)) {
+            return response()->json(['message' => 'CSRF token inválido'], 419);
         }
 
         $user = $this->authService->validateToken($token);
@@ -37,5 +44,17 @@ class TokenAuthMiddleware
         $request->attributes->set('user_role', $user['role']);
 
         return $next($request);
+    }
+
+    private function csrfValid(Request $request): bool
+    {
+        if (in_array($request->method(), ['GET', 'HEAD', 'OPTIONS'], true)) {
+            return true;
+        }
+
+        $cookie = (string) $request->cookie('csrf_token');
+        $header = (string) $request->header('X-CSRF-Token');
+
+        return $cookie !== '' && $header !== '' && hash_equals($cookie, $header);
     }
 }

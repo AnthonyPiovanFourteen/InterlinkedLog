@@ -80,9 +80,8 @@ function ContratacoesPage() {
   });
 
   const handleDownload = async (contractId: string) => {
-    const token = localStorage.getItem("token");
     const res = await fetch(`/api/v1/contracts/${contractId}/pdf`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
     });
     if (!res.ok) return toast.error("Erro ao gerar PDF");
     const blob = await res.blob();

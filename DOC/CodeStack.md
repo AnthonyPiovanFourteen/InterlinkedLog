@@ -29,7 +29,7 @@ src/
 │   ├── cotacoes.nova.tsx            # /cotacoes/nova → Upload XML + formulário manual
 │   ├── cotacoes.resultado.tsx       # /cotacoes/resultado → Ranking de transportadoras
 │   ├── contratacoes.tsx             # /contratacoes → Lista e gestão de contratos
-│   ├── rastreamento.tsx             # /rastreamento → Timeline de eventos por contrato
+│   ├── rastreamento.tsx             # /rastreamento → Timeline, POD e importação CSV (Admin)
 │   ├── atendimento.tsx              # /atendimento → Chat, conversas (histórico), configuração da IA e webhooks (saída e entrada)
 │   ├── transportadoras.tsx          # /transportadoras → Cadastro único (CNPJ primeiro) + tabelas
 │   ├── usuarios.tsx                 # /usuarios → Gestão de usuários (Admin only)
@@ -56,7 +56,7 @@ src/
 │   └── use-auth.tsx                 # AuthProvider + useAuth (login, logout, isAdmin)
 │
 ├── lib/
-│   ├── api.ts                       # Cliente HTTP (fetch + Bearer token + localStorage)
+│   ├── api.ts                       # Cliente HTTP (fetch + cookies httpOnly + CSRF)
 │   ├── support-chat.ts              # Tipos do chat (conversa, mensagem), rótulos de status, hora
 │   ├── utils.ts                     # cn() helper (clsx + tailwind-merge)
 │   ├── config.server.ts             # Configuração do servidor SSR
@@ -83,7 +83,7 @@ Base URL: `/` (SSR mode)
 | `/cotacoes/nova` | `cotacoes.nova.tsx` | Requer auth | — | Upload XML da NF-e + formulário manual |
 | `/cotacoes/resultado` | `cotacoes.resultado.tsx` | Requer auth | — | Ranking de transportadoras; botão de contratar |
 | `/contratacoes` | `contratacoes.tsx` | Requer auth | — | Lista de contratos; PDF, CT-e, cancelar |
-| `/rastreamento` | `rastreamento.tsx` | Requer auth | — | Timeline de rastreamento por contrato |
+| `/rastreamento` | `rastreamento.tsx` | Requer auth | — | Timeline, POD e importação CSV (Admin) |
 | `/atendimento` | `atendimento.tsx` | Requer auth | Aba Configuração; assumir e responder conversas | Chat com IA e conversas (ver abaixo) |
 | `/transportadoras` | `transportadoras.tsx` | Requer auth | — | Cadastro único de transportadoras + importação de tabela `.json` |
 | `/usuarios` | `usuarios.tsx` | Requer auth | Admin | Gestão de usuários da empresa |
@@ -168,29 +168,29 @@ backend: só admin cria, exclui e muda papel ou status, e não muda os próprios
 
 ## Hook: useAuth
 
-Singleton global via `AuthProvider`. Persiste sessão em `localStorage`.
+Singleton global via `AuthProvider`. A sessão fica no cookie `httpOnly`; o
+`localStorage` não guarda mais o token.
 
 **Estado:**
 | Campo | Tipo | Descrição |
 |-------|------|-----------|
 | `user` | `AuthUser \| null` | Dados do usuário logado |
-| `token` | `string \| null` | Token de sessão atual |
 | `loading` | `boolean` | Hidratação inicial em andamento |
 | `isAdmin` | `boolean` | `user?.role === "Admin"` |
 
 **Ações:**
 | Ação | Descrição |
 |------|-----------|
-| `login(email, password)` | POST `/login` → armazena token + user em localStorage |
-| `logout()` | POST `/logout` → limpa localStorage → redireciona para `/login` |
+| `login(email, password)` | POST `/login` → cookie httpOnly definido pelo servidor; guarda o usuário em memória |
+| `logout()` | POST `/logout` → servidor expira os cookies; limpa o usuário |
 
 **Hidratação inicial:**
 ```typescript
-// Ao montar, se há token em localStorage, verifica via GET /me
-// Se inválido → limpa estado e redireciona para login
+// Ao montar, o cookie httpOnly é a sessão; /me confirma se ainda vale.
 api.get<AuthUser>("/me")
-  .then(u => { setUser(u); setStoredUser(u); })
-  .catch(() => { setToken(null); setUser(null); })
+  .then(setUser)
+  .catch(() => setUser(null))
+  .finally(() => setLoading(false));
 ```
 
 ---
@@ -200,8 +200,9 @@ api.get<AuthUser>("/me")
 ### Configuração
 
 - **Base URL:** `/api/v1` (via Vite proxy → `http://localhost:8000`)
-- **Autenticação:** `Authorization: Bearer {token}` (lido de `localStorage`)
-- **Sem cookies** — token armazenado no cliente
+- **Autenticação:** cookie `httpOnly` `auth_token`; `credentials: "include"`
+- **CSRF:** header `X-CSRF-Token` lido do cookie `csrf_token` em POST/PUT/PATCH/DELETE
+- **Sem token em `localStorage`**
 
 ### Interface
 
@@ -256,10 +257,10 @@ Rodapé exibe nome + role do usuário logado e botão de logout.
 ```mermaid
 flowchart TD
     Login[/login] -->|api.post /login| Auth[useAuth]
-    Auth -->|armazena token + user| LS[localStorage]
+    Auth -->|cookie httpOnly| Cookie[(auth_token + csrf_token)]
     Route[Qualquer rota autenticada] -->|useQuery| Query[TanStack Query]
     Query -->|api.get/post| API[api.ts fetch]
-    API -->|Authorization Bearer| Backend[Laravel :8000]
+    API -->|cookie + X-CSRF-Token| Backend[Laravel :8000]
     Backend -->|JSON| Query
     Query -->|data| Route
     Route -->|useMutation| Mutation[TanStack Query]

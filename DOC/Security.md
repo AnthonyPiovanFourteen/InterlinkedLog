@@ -1,6 +1,6 @@
 # 05 — Segurança
 
-## Autenticação por Token UUID
+## Autenticação por Cookie e Token
 
 ### Fluxo de Login
 
@@ -18,9 +18,8 @@ sequenceDiagram
     Backend->>Backend: password_verify(password, bcrypt_hash)
     Backend->>Backend: bin2hex(random_bytes(32)) → token (64 chars hex)
     Backend->>PostgreSQL: cache user_token:{token} → user_id (TTL 1 dia)
-    Backend-->>Frontend: { token, user }
-    Frontend->>Frontend: localStorage.setItem("token", token)
-    Frontend->>Frontend: localStorage.setItem("user", JSON.stringify(user))
+    Backend-->>Frontend: { token, user } + Set-Cookie auth_token (httpOnly) e csrf_token
+    Frontend->>Frontend: guarda apenas o usuário em memória (sem token no localStorage)
     Frontend-->>Cliente: Redireciona para /
 ```
 
@@ -30,23 +29,31 @@ sequenceDiagram
 |-------------|---------|
 | Formato | 64 caracteres hexadecimais (`bin2hex(random_bytes(32))`) |
 | Armazenamento | Cache do Laravel (`user_token:{token}` → id do usuário) — no compose, a tabela `cache` do PostgreSQL. Uma sessão ativa por usuário (`user_id_token:{id}`) |
-| Persistência no cliente | `localStorage` |
-| Renovação | Novo token gerado a cada login; logout invalida o token atual |
-| Expiração | 1 dia (TTL do cache), ou antes por logout ou novo login |
+| Persistência no cliente | Cookie `auth_token` **httpOnly**, `SameSite=Lax` (e `Secure` em HTTPS). O cookie `csrf_token` é legível pelo JS para o double-submit. O JSON do login ainda devolve `token` para clientes de API |
+| Renovação | Novo token gerado a cada login; logout invalida o token atual e expira os cookies |
+| Expiração | 1 dia (TTL do cache e do cookie), ou antes por logout ou novo login |
 
 ### Verificação (a cada request autenticado)
 
 ```
-1. TokenAuthMiddleware extrai Bearer token do header Authorization
-2. TokenAuthService::validateToken() → cache user_token:{token} → usuário
-3. Se não encontrado, ou usuário não está mais Ativo → 401 "Token inválido ou expirado"
-4. Se encontrado → injeta user_id + company_id + role no request
-5. TenantMiddleware verifica que company_id está presente → 403 se ausente
+1. TokenAuthMiddleware lê o Bearer (API) ou o cookie auth_token (navegador)
+2. Se veio de cookie e o método altera estado, exige X-CSRF-Token == cookie csrf_token → 419
+3. TokenAuthService::validateToken() → cache user_token:{token} → usuário
+4. Se não encontrado, ou usuário não está mais Ativo → 401 "Token inválido ou expirado"
+5. Se encontrado → injeta user_id + company_id + role no request
+6. TenantMiddleware verifica que company_id está presente → 403 se ausente
 ```
 
 Inativar ou excluir um usuário revoga o token dele na hora (`setToken(null)`), e
-o passo 3 confere o status a cada requisição: o acesso cai imediatamente, não
+o passo 4 confere o status a cada requisição: o acesso cai imediatamente, não
 quando o token expirar.
+
+### CSRF
+
+Requisições autenticadas por cookie e com método `POST`, `PUT`, `PATCH` ou
+`DELETE` exigem o header `X-CSRF-Token` igual ao cookie `csrf_token`
+(double-submit). Clientes que usam `Authorization: Bearer` são isentos, porque
+não dependem de cookie ambiente. Sem o header (ou com valor diferente) → `419`.
 
 ---
 
@@ -374,6 +381,8 @@ sai do servidor.
 |----------|--------|-------|
 | Senhas bcrypt (12 rounds) | ✅ | `password.php` / `BCRYPT_ROUNDS=12` |
 | Token aleatório (random_bytes) | ✅ | `TokenAuthService.php` |
+| Cookie de sessão httpOnly + SameSite | ✅ | `auth_token` httpOnly, `SameSite=Lax`; `Secure` em HTTPS — `CookieAuthTest` |
+| CSRF double-submit | ✅ | `X-CSRF-Token` em mutações por cookie; Bearer isento — `CookieAuthTest` |
 | Tenant isolation por company_id | ✅ | `TenantMiddleware.php` + todos os repos |
 | UUID como chave primária (não sequencial) | ✅ | Todas as migrations |
 | CORS restrito à origem pública | ✅ | `config/cors.php` + `HandleCors` — `CorsTest` |
@@ -406,7 +415,6 @@ sai do servidor.
 | HTTPS | Depende do ambiente de deploy | Obrigatório em produção |
 | Sessão única | Novo login derruba sessão anterior | Comportamento intencional |
 | Token do webhook de entrada | Sem expiração automática; a rotação é manual | Rotacionar periodicamente e ao trocar o responsável pela integração |
-| Armazenamento em localStorage | Vulnerável a XSS | Migrar para httpOnly cookies em produção |
 | Conferência do CNPJ na Receita | Com a BrasilAPI fora do ar, ou CNPJ não publicado, a alteração passa sem conferência | Revisar periodicamente CNPJs completados nesses intervalos |
 | Prompt injection no chat | Mitigado: permissões no servidor, não no prompt; contratação só em duas etapas, conferidas no servidor | Revisar a `SupportToolbox` a cada ferramenta nova |
 | Dados no provedor de IA | Conversa (inclusive o que foi trocado com o administrador) e resultados das ferramentas saem para o provedor configurado | Conferir os termos do provedor; sem `LLM_API_KEY`, nada sai |

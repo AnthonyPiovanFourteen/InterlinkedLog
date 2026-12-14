@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
-import { api, setToken, getStoredUser, setStoredUser } from "@/lib/api";
+import { api } from "@/lib/api";
 
 interface AuthUser {
   id: string;
@@ -12,7 +12,6 @@ interface AuthUser {
 
 interface AuthContextType {
   user: AuthUser | null;
-  token: string | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -22,40 +21,21 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(getStoredUser());
-  const [token, setTokenState] = useState<string | null>(() => {
-    if (typeof window !== "undefined") return localStorage.getItem("token");
-    return null;
-  });
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const t = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-    if (t) {
-      api
-        .get<AuthUser>("/me")
-        .then((u) => {
-          setUser(u);
-          setStoredUser(u);
-        })
-        .catch(() => {
-          setToken(null);
-          setTokenState(null);
-          setUser(null);
-          setStoredUser(null);
-        })
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
+    // O cookie httpOnly é a sessão: /me diz se ela ainda vale.
+    api
+      .get<AuthUser>("/me")
+      .then(setUser)
+      .catch(() => setUser(null))
+      .finally(() => setLoading(false));
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
-    const res = await api.post<{ token: string; user: AuthUser }>("/login", { email, password });
-    setToken(res.token);
-    setTokenState(res.token);
+    const res = await api.post<{ user: AuthUser }>("/login", { email, password });
     setUser(res.user);
-    setStoredUser(res.user);
   }, []);
 
   const logout = useCallback(async () => {
@@ -64,16 +44,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // logout é best-effort: a sessão local é limpa mesmo se a API falhar
     }
-    setToken(null);
-    setTokenState(null);
     setUser(null);
-    setStoredUser(null);
   }, []);
 
   const isAdmin = user?.role === "Admin";
 
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, logout, isAdmin }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, isAdmin }}>
       {children}
     </AuthContext.Provider>
   );

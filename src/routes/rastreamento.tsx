@@ -25,6 +25,7 @@ import {
 import { PageHeader } from "@/shared/components/molecules/PageHeader";
 import { StatusBadge } from "@/shared/components/atoms/StatusBadge";
 import { api } from "@/lib/api";
+import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -79,6 +80,7 @@ export const Route = createFileRoute("/rastreamento")({
 });
 
 function RastreamentoPage() {
+  const { isAdmin } = useAuth();
   const [selected, setSelected] = useState<TrackedCargo | null>(null);
   const { data, isLoading, refetch } = useQuery({
     queryKey: ["tracking"],
@@ -101,10 +103,46 @@ function RastreamentoPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const importCsvMutation = useMutation({
+    mutationFn: (file: File) => {
+      const data = new FormData();
+      data.append("file", file);
+      return api
+        .post<{
+          data: {
+            imported: number;
+            skipped: number;
+            errors: { line: number; message: string }[];
+          };
+        }>("/tracking/import", data)
+        .then((r) => r.data);
+    },
+    onSuccess: (result) => {
+      toast.success(`${result.imported} evento(s) importado(s); ${result.skipped} já existia(m).`);
+      if (result.errors.length > 0) {
+        toast.warning(`${result.errors.length} linha(s) com erro: ${result.errors[0].message}`);
+      }
+      refetch();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const downloadCsvTemplate = () => {
+    const csv =
+      "contract_id,document_number,nf_number,cte_number,title,date,time,observation,external_id\n" +
+      ",,000123,,Entregue,2026-12-13,10:30,Recebido,\n";
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "modelo-rastreio.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const downloadPod = async (cargo: TrackedCargo) => {
-    const token = localStorage.getItem("token");
     const res = await fetch(`/api/v1/tracking/${cargo.contract_id}/pod`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
     });
     if (!res.ok) {
       toast.error("Erro ao baixar o comprovante.");
@@ -124,6 +162,29 @@ function RastreamentoPage() {
       <PageHeader
         title="Rastreamento"
         subtitle="Controle operacional. Acompanhe as cargas em trânsito e registre eventos."
+        actions={
+          isAdmin ? (
+            <>
+              <Button type="button" variant="outline" size="sm" onClick={downloadCsvTemplate}>
+                <Download className="mr-1 h-3.5 w-3.5" /> Modelo CSV
+              </Button>
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-input bg-background px-3 py-2 text-xs font-medium hover:bg-accent">
+                <Upload className="h-3.5 w-3.5" />
+                {importCsvMutation.isPending ? "Importando..." : "Importar CSV"}
+                <input
+                  type="file"
+                  className="hidden"
+                  accept=".csv,text/csv"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) importCsvMutation.mutate(file);
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+            </>
+          ) : undefined
+        }
       />
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {isLoading ? (

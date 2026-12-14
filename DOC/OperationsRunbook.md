@@ -271,7 +271,7 @@ O `interlinkedlog_test` é criado automaticamente na primeira inicialização do
 ```bash
 # PRIMÁRIO — container (sem composer install em runtime; imagem com dev deps)
 docker compose up -d
-docker compose run --rm test            # roda os 362 testes contra interlinkedlog_test
+docker compose run --rm test            # roda os 371 testes contra interlinkedlog_test
 
 # Local — exige PHP com pdo_pgsql no host e o PostgreSQL do compose de pé
 # (porta 127.0.0.1:5432). Na dúvida, use o container acima.
@@ -385,6 +385,16 @@ curl -X POST https://interlinkedlog.com.br/api/v1/tracking/webhook \
 - O recebimento é síncrono (não passa pelo `worker`), mas grava evento e
   notificação no PostgreSQL. Não é preciso reiniciar nada depois de gerar o
   token.
+
+### Importação CSV de rastreio
+
+Sem API da transportadora, o Admin pode importar o relatório do portal em
+**Rastreamento → Importar CSV**. O arquivo aceita até 2 MB e 1.000 linhas, com
+cabeçalho `title`, `date`, `time` e um identificador (`contract_id`,
+`document_number`, `nf_number` ou `cte_number`); `observation` e `external_id`
+são opcionais. Cada linha vira um evento manual idempotente; o status só avança
+e as notificações seguem as regras do evento manual. Só contratos em modo manual
+são aceitos. O botão **Modelo CSV** baixa um exemplo.
 
 ### Alertas por e-mail
 

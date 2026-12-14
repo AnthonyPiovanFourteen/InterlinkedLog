@@ -10,6 +10,23 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Autenticação por cookie e importação CSV (Fase 4.7)
+
+*2026-12-14*
+
+- **Login por cookie `httpOnly`:** o backend define `auth_token` (httpOnly,
+  SameSite=Lax) e `csrf_token`; o frontend não guarda mais o token no
+  `localStorage`. O JSON do login continua devolvendo `token` para clientes de
+  API.
+- **CSRF double-submit:** mutações autenticadas por cookie exigem
+  `X-CSRF-Token`; Bearer continua isento. Sem o header → `419`.
+- **Importação CSV de rastreio:** `POST /tracking/import` (Admin) aceita até
+  1.000 linhas, é idempotente por `external_id`, só aplica em contratos manuais,
+  avança o status e gera as mesmas notificações do evento manual.
+- 9 testes novos de cookie/CSRF e CSV (371 na suíte).
+
+---
+
 ## Regras comerciais e notificações (Fase 4.6)
 
 *2026-12-13*

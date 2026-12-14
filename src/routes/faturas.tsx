@@ -475,9 +475,8 @@ function FaturasContent() {
   };
 
   const downloadAttachment = async (current: Invoice) => {
-    const token = localStorage.getItem("token");
     const res = await fetch(`/api/v1/carrier-invoices/${current.id}/attachment`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
     });
     if (!res.ok) {
       toast.error("Erro ao baixar o anexo.");

@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Application\Services\CompanyNotifier;
+use App\Application\UseCases\Tracking\ImportTrackingCsvUseCase;
 use App\Domain\Entities\AppNotification;
 use App\Domain\Entities\Contract;
+use App\Domain\Entities\Role;
 use App\Domain\Entities\TrackingEvent;
 use App\Domain\Repositories\ContractRepository;
 use App\Domain\Repositories\TrackingEventRepository;
+use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -53,6 +56,37 @@ class TrackingController extends Controller
         }, $contracts);
 
         return response()->json(['data' => $data]);
+    }
+
+    public function import(Request $request, ImportTrackingCsvUseCase $importCsv): JsonResponse
+    {
+        if ($request->attributes->get('user_role') !== Role::ADMIN) {
+            return response()->json(['message' => 'Acesso restrito a administradores'], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'file' => 'required|file|mimes:csv,txt|max:2048',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $file = $request->file('file');
+        $contents = $file !== null ? file_get_contents($file->getRealPath()) : false;
+        if ($contents === false) {
+            return response()->json(['message' => 'Não foi possível ler o arquivo.'], 422);
+        }
+
+        try {
+            $result = $importCsv->execute(
+                (string) $request->attributes->get('company_id'),
+                $contents,
+            );
+        } catch (DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['data' => $result]);
     }
 
     public function show(Request $request, string $contractId): JsonResponse

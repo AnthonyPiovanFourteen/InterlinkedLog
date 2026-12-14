@@ -22,15 +22,26 @@ describe("api", () => {
     vi.unstubAllGlobals();
   });
 
-  it("injects Bearer token from localStorage", async () => {
-    localStorage.setItem("token", "token-abc");
+  it("uses the httpOnly cookie session and does not send Bearer", async () => {
     mockFetch({ ok: true, json: { data: [] } });
 
     await api.get("/quotations");
 
     const [url, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(url).toBe("/api/v1/quotations");
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer token-abc");
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+    expect(init.credentials).toBe("include");
+  });
+
+  it("adds the CSRF header from the cookie on mutations", async () => {
+    document.cookie = "csrf_token=csrf-123; path=/";
+    mockFetch({ ok: true, json: { data: {} } });
+
+    await api.post("/company/settings", { quotation_validity_days: 7 });
+
+    const [, init] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect((init.headers as Record<string, string>)["X-CSRF-Token"]).toBe("csrf-123");
+    document.cookie = "csrf_token=; max-age=0; path=/";
   });
 
   it("sends JSON body with Content-Type on POST", async () => {
