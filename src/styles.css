@@ -2,7 +2,7 @@
 @source "../src";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* InterlinkedLog — Corporate logistics SaaS design system.
    Inspired by Vektor TMS, Linear, Monday. Clean, dense, productivity-first.
@@ -51,7 +51,71 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-primary-subtle: var(--primary-subtle);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-sunken: var(--surface-sunken);
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  /* Escala tipográfica: substitui os tamanhos soltos (text-[10px], text-[11px]). */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+
+  /* Sombras com tinta do azul da marca, nunca preto puro. */
+  --shadow-xs: 0 1px 2px oklch(0.3 0.05 257 / 0.06);
+  --shadow-sm: 0 1px 2px oklch(0.3 0.05 257 / 0.06), 0 1px 3px oklch(0.3 0.05 257 / 0.08);
+  --shadow-md: 0 2px 4px oklch(0.3 0.05 257 / 0.05), 0 6px 16px -4px oklch(0.3 0.05 257 / 0.12);
+  --shadow-lg: 0 4px 8px oklch(0.3 0.05 257 / 0.05), 0 16px 40px -8px oklch(0.3 0.05 257 / 0.18);
+
+  /* Movimento: curto, desacelerando no fim. Durações zeram em reduced-motion. */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --animate-route-progress: route-progress 1.4s var(--ease-in-out) infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-row-highlight: row-highlight 1.6s var(--ease-out) 1;
+  --animate-draw-route: draw-route 0.9s var(--ease-out) 0.15s both;
+
+  @keyframes draw-route {
+    from {
+      stroke-dasharray: 1;
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dasharray: 1;
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes row-highlight {
+    0%,
+    30% {
+      background-color: color-mix(in oklch, var(--primary) 14%, transparent);
+    }
+    100% {
+      background-color: transparent;
+    }
+  }
+
+  @keyframes route-progress {
+    0% {
+      transform: translateX(-100%) scaleX(0.3);
+    }
+    50% {
+      transform: translateX(30%) scaleX(0.6);
+    }
+    100% {
+      transform: translateX(110%) scaleX(0.3);
+    }
+  }
+
+  @keyframes shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
 }
 
 :root {
@@ -109,6 +173,14 @@
   --sidebar-accent-foreground: oklch(0.35 0.12 255);
   --sidebar-border: oklch(0.92 0.008 247);
   --sidebar-ring: oklch(0.55 0.18 255);
+
+  --primary-subtle: oklch(0.97 0.015 255);
+  --surface-raised: oklch(1 0 0);
+  --surface-sunken: oklch(0.975 0.005 247);
+
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
 }
 
 .dark {
@@ -145,6 +217,33 @@
   --sidebar-accent-foreground: oklch(0.9 0.05 255);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.7 0.16 255);
+
+  /* Mesmas matizes do claro, mais luminosas para contrastar com o fundo escuro. */
+  --chart-1: oklch(0.7 0.16 255);
+  --chart-2: oklch(0.72 0.15 155);
+  --chart-3: oklch(0.8 0.15 75);
+  --chart-4: oklch(0.7 0.19 25);
+  --chart-5: oklch(0.7 0.16 295);
+
+  --primary-subtle: oklch(0.24 0.04 257);
+  --surface-raised: oklch(0.22 0.024 257);
+  --surface-sunken: oklch(0.14 0.018 257);
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 @layer base {
@@ -160,5 +259,61 @@
   }
   html {
     font-family: var(--font-sans);
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after {
+    transition: none !important;
+  }
+  ::selection {
+    background-color: color-mix(in oklch, var(--primary) 22%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /* Componentes que já desenham o próprio anel de foco não ganham um segundo. */
+  [class*="focus-visible:ring"]:focus-visible {
+    outline: none;
+  }
+}
+
+@layer utilities {
+  /* Valores, pesos e prazos alinham em coluna e não tremem ao mudar. */
+  .num {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum", "cv11";
+  }
+
+  .skeleton-shimmer {
+    background: linear-gradient(
+      90deg,
+      var(--muted) 0%,
+      color-mix(in oklch, var(--muted) 55%, var(--background)) 50%,
+      var(--muted) 100%
+    );
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+
+  .kbd {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.125rem;
+    height: 1.25rem;
+    padding: 0 0.375rem;
+    border: 1px solid var(--border);
+    border-bottom-width: 2px;
+    border-radius: 0.3125rem;
+    background: var(--surface-raised);
+    color: var(--muted-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1;
   }
 }

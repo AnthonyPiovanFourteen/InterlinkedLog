@@ -18,28 +18,35 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/shared/components/organisms/AppSidebar";
 import { AppHeader } from "@/shared/components/organisms/AppHeader";
 import { Toaster } from "@/components/ui/sonner";
+import { MotionConfig, motion } from "motion/react";
+import { ThemeProvider, themeInitScript } from "@/hooks/use-theme";
+import { CommandPaletteProvider } from "@/shared/components/organisms/CommandPalette";
+import { AppShellSkeleton } from "@/shared/components/organisms/AppShellSkeleton";
+import { pageEnter } from "@/shared/motion";
+import { SystemPage } from "@/shared/components/organisms/SystemPage";
+import { Button } from "@/components/ui/button";
+import { MapPinOff, RotateCw, TriangleAlert } from "lucide-react";
 
 const HOME = "/";
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Página não encontrada</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          A rota que você procura não existe nesta plataforma.
-        </p>
-        <div className="mt-6">
-          <Link
-            to={HOME}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Voltar para o Dashboard
-          </Link>
+    <SystemPage
+      code="404"
+      icon={MapPinOff}
+      title="Esta página não existe"
+      description="O endereço pode ter mudado ou sido digitado errado. Use a busca para chegar onde queria."
+      actions={
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button asChild>
+            <Link to={HOME}>Voltar ao painel</Link>
+          </Button>
+          <Button variant="outline" onClick={() => window.history.back()}>
+            Página anterior
+          </Button>
         </div>
-      </div>
-    </div>
+      }
+    />
   );
 }
 
@@ -47,33 +54,37 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   console.error(error);
   const router = useRouter();
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          Algo deu errado ao carregar esta página
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Tente novamente ou volte para o início.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button
+    <SystemPage
+      icon={TriangleAlert}
+      title="Algo deu errado ao carregar esta página"
+      description="Pode ser uma instabilidade momentânea. Tente de novo; se continuar, avise o suporte com os detalhes abaixo."
+      actions={
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button
             onClick={() => {
-              router.invalidate();
+              void router.invalidate();
               reset();
             }}
-            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
           >
-            Tentar novamente
-          </button>
-          <a
-            href="/"
-            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
-          >
-            Início
-          </a>
+            <RotateCw /> Tentar novamente
+          </Button>
+          <Button asChild variant="outline">
+            <a href="/">Voltar ao painel</a>
+          </Button>
         </div>
-      </div>
-    </div>
+      }
+    >
+      {error?.message && (
+        <details className="mt-6 w-full max-w-md rounded-lg border bg-surface-sunken px-4 py-3 text-left text-xs">
+          <summary className="cursor-pointer font-medium text-muted-foreground">
+            Detalhes técnicos
+          </summary>
+          <pre className="mt-2 whitespace-pre-wrap break-all font-mono text-muted-foreground">
+            {error.message}
+          </pre>
+        </details>
+      )}
+    </SystemPage>
   );
 }
 
@@ -116,8 +127,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <HeadContent />
       </head>
       <body>
@@ -139,30 +151,26 @@ function AppLayout() {
     }
   }, [loading, user, pathname, navigate]);
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="text-center space-y-2">
-          <div className="h-8 w-8 mx-auto rounded-full border-2 border-primary border-t-transparent animate-spin" />
-          <p className="text-sm text-muted-foreground">Carregando...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) return null;
+  // Enquanto a sessão é verificada (ou o redirecionamento para o login não
+  // aconteceu), mostra o esqueleto do próprio app em vez de um spinner.
+  if (loading || !user) return <AppShellSkeleton />;
 
   return (
     <SidebarProvider>
-      <div className="min-h-screen flex w-full bg-background">
-        <AppSidebar />
-        <div className="flex-1 flex flex-col min-w-0">
-          <AppHeader />
-          <main className="flex-1 px-6 py-6">
-            <Outlet />
-          </main>
+      <CommandPaletteProvider>
+        <div className="flex min-h-screen w-full bg-background">
+          <AppSidebar />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <AppHeader />
+            <main id="conteudo" className="flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+              {/* Remonta por rota: cada página entra com o mesmo movimento curto. */}
+              <motion.div key={pathname} {...pageEnter} className="mx-auto w-full max-w-[1600px]">
+                <Outlet />
+              </motion.div>
+            </main>
+          </div>
         </div>
-      </div>
+      </CommandPaletteProvider>
     </SidebarProvider>
   );
 }
@@ -174,10 +182,14 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        {isLogin ? <Outlet /> : <AppLayout />}
-        <Toaster />
-      </AuthProvider>
+      <ThemeProvider>
+        <MotionConfig reducedMotion="user">
+          <AuthProvider>
+            {isLogin ? <Outlet /> : <AppLayout />}
+            <Toaster />
+          </AuthProvider>
+        </MotionConfig>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }
