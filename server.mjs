@@ -105,9 +105,8 @@ const server = createServer(async (req, res) => {
       // getSetCookie() preserva auth_token e csrf_token separados. Sem isso,
       // o navegador perde o cookie httpOnly atrás do proxy.
       const responseHeaders = Object.fromEntries(upstream.headers);
-      const setCookies = typeof upstream.headers.getSetCookie === "function"
-        ? upstream.headers.getSetCookie()
-        : [];
+      const setCookies =
+        typeof upstream.headers.getSetCookie === "function" ? upstream.headers.getSetCookie() : [];
       if (setCookies.length > 0) {
         responseHeaders["set-cookie"] = setCookies;
       }
