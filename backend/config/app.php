@@ -86,6 +86,10 @@ return [
 
     'timezone' => env('APP_TIMEZONE', 'UTC'),
 
+    // Fuso do horário de parede dos eventos de rastreio (data e hora sem fuso,
+    // mostradas como estão). Os timestamps continuam em UTC.
+    'local_timezone' => env('APP_LOCAL_TIMEZONE', 'America/Sao_Paulo'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

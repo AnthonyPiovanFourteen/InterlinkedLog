@@ -116,7 +116,7 @@ class CreateQuotationUseCase
             boxes: $boxes,
             volume: $volume,
             cargoValue: $cargoValue,
-            validUntil: now()->addDays($validityDays)->format('Y-m-d'),
+            validUntil: now(config('app.local_timezone'))->addDays($validityDays)->format('Y-m-d'),
             quoteNumber: $this->nextQuoteNumber($companyId),
             collectionDate: $data['collection_date'] ?? null,
             modal: $data['modal'] ?? null,
@@ -159,13 +159,13 @@ class CreateQuotationUseCase
     private function nextQuoteNumber(string $companyId): string
     {
         for ($attempt = 0; $attempt < 5; $attempt++) {
-            $candidate = 'COT-'.now()->format('Ymd').'-'.strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
+            $candidate = 'COT-'.now(config('app.local_timezone'))->format('Ymd').'-'.strtoupper(substr(bin2hex(random_bytes(3)), 0, 6));
             if (! $this->repository->existsByQuoteNumber($companyId, $candidate)) {
                 return $candidate;
             }
         }
 
-        return 'COT-'.now()->format('YmdHis');
+        return 'COT-'.now(config('app.local_timezone'))->format('YmdHis');
     }
 
     private function dispatchCarrierQuotes(string $companyId, string $quotationId): void

@@ -21,7 +21,8 @@ class CompanySettingsTest extends ApiTestCase
 
         $quotation = $this->createQuotation();
 
-        $this->assertSame(now()->addDays(3)->format('Y-m-d'), $quotation['valid_until']);
+        // Validade conta a partir do dia de Brasília, não do dia em UTC.
+        $this->assertSame(now('America/Sao_Paulo')->addDays(3)->format('Y-m-d'), $quotation['valid_until']);
     }
 
     public function test_invalid_validity_is_rejected(): void

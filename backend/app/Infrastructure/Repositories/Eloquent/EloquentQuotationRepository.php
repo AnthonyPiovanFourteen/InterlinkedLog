@@ -39,7 +39,17 @@ class EloquentQuotationRepository implements QuotationRepository
         $query = Quotation::with(['results', 'items'])->where('company_id', $companyId);
 
         if (! empty($filters['status'])) {
-            $query->where('status', $filters['status']);
+            // Mesma regra do toEntity(): válida com valid_until no passado é
+            // expirada, mesmo que a coluna ainda diga VALIDA.
+            $today = $this->today();
+            if ($filters['status'] === QuotationEntity::STATUS_VALID) {
+                $query->where('status', QuotationEntity::STATUS_VALID)->where('valid_until', '>=', $today);
+            } elseif ($filters['status'] === QuotationEntity::STATUS_EXPIRED) {
+                $query->where(fn ($q) => $q->where('status', QuotationEntity::STATUS_EXPIRED)
+                    ->orWhere(fn ($q) => $q->where('status', QuotationEntity::STATUS_VALID)->where('valid_until', '<', $today)));
+            } else {
+                $query->where('status', $filters['status']);
+            }
         }
         if (! empty($filters['search'])) {
             $search = $filters['search'];
@@ -178,6 +188,12 @@ class EloquentQuotationRepository implements QuotationRepository
         });
     }
 
+    /** Hoje no fuso da empresa: a validade vence à meia-noite de Brasília, não de UTC. */
+    private function today(): string
+    {
+        return now(config('app.local_timezone'))->toDateString();
+    }
+
     private function toEntity(Quotation $model): QuotationEntity
     {
         $results = $model->results->map(function ($r) {
@@ -228,7 +244,7 @@ class EloquentQuotationRepository implements QuotationRepository
             boxes: (int) $model->boxes,
             volume: (float) $model->volume,
             cargoValue: (float) $model->cargo_value,
-            status: $model->status,
+            status: QuotationEntity::statusOn($model->status, (string) $model->valid_until, $this->today()),
             results: $results,
             validUntil: $model->valid_until,
             createdAt: $model->created_at?->toIso8601String() ?? '',

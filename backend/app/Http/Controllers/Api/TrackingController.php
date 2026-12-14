@@ -241,8 +241,8 @@ class TrackingController extends Controller
                 id: Str::orderedUuid()->toString(),
                 contractId: $contractId,
                 title: 'Entregue',
-                date: now()->toDateString(),
-                time: now()->format('H:i'),
+                date: now(config('app.local_timezone'))->toDateString(),
+                time: now(config('app.local_timezone'))->format('H:i'),
                 observation: 'Comprovante de entrega anexado',
                 origin: TrackingEvent::ORIGIN_MANUAL,
             );

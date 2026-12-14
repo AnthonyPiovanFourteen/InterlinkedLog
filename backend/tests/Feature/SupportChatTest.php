@@ -75,6 +75,19 @@ class SupportChatTest extends ApiTestCase
         $this->assertSame($before + 1, Contract::count());
     }
 
+    public function test_chat_refuses_a_quote_that_expired_before_contracting(): void
+    {
+        $this->send('cotar 17500-000 para 86020-000, 30 kg, R$ 2.500,00');
+        // Virou o dia entre a cotação e o "contratar 1".
+        Quotation::where('nf_number', 'like', 'CHAT-%')->update(['valid_until' => now('America/Sao_Paulo')->subDay()->toDateString()]);
+
+        $before = Contract::count();
+        $reply = $this->send('contratar 1')->assertCreated()->json('data.messages.3.body');
+
+        $this->assertStringContainsString('não está mais válida', $reply);
+        $this->assertSame($before, Contract::count());
+    }
+
     public function test_user_keeps_a_single_open_conversation(): void
     {
         $first = $this->send('oi')->json('data.id');
@@ -485,6 +498,27 @@ class SupportChatTest extends ApiTestCase
         User::whereKey($operatorId)->update(['status' => 'Inativo']);
         $this->expectException(\DomainException::class);
         $toolbox->run($conversation, 'listar_contratacoes', ['status' => 'todas']);
+    }
+
+    public function test_ai_contract_tool_refuses_an_expired_quote_before_asking_to_confirm(): void
+    {
+        $quotation = $this->createQuotation();
+        Quotation::whereKey($quotation['id'])->update(['valid_until' => now('America/Sao_Paulo')->subDay()->toDateString()]);
+        $conversationId = $this->send('oi')->json('data.id');
+        $conversation = new ConversationEntity(id: $conversationId, companyId: $this->adminCompanyId, userId: User::where('email', 'admin@interlinked.io')->value('id'));
+
+        try {
+            app(SupportToolbox::class)->run($conversation, 'contratar_frete', [
+                'cotacao_id' => $quotation['id'],
+                'transportadora_id' => $quotation['results'][0]['carrier_id'],
+                'usuario_confirmou' => true,
+            ]);
+            $this->fail('Contratou cotação expirada');
+        } catch (\DomainException $e) {
+            $this->assertStringContainsString('não está mais válida', $e->getMessage());
+        }
+        // Nem chegou a guardar a confirmação pendente.
+        $this->assertNull(Cache::get("support_pending_contract:{$conversationId}"));
     }
 
     public function test_tools_refuse_a_user_from_another_company(): void

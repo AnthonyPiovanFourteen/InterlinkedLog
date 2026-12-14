@@ -256,7 +256,7 @@ PROMPT;
     /** Contexto que muda (empresa, data) vai na mensagem do usuário, não no system prompt. */
     private function userTurn(SupportConversation $conversation, string $message, bool $first): string
     {
-        $now = now()->setTimezone('America/Sao_Paulo')->format('d/m/Y H:i');
+        $now = now(config('app.local_timezone'))->format('d/m/Y H:i');
 
         if (! $first) {
             return "[agora: {$now}]\n{$message}";

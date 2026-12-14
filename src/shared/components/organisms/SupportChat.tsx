@@ -14,19 +14,19 @@ import {
 } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { formatTime, type ChatConversation, type ChatMessage } from "@/lib/support-chat";
+import {
+  chatSegments,
+  formatTime,
+  type ChatConversation,
+  type ChatMessage,
+} from "@/lib/support-chat";
 
-/** *negrito* vira <strong>; o resto é texto puro (nada de HTML vindo da IA). */
+/** Destaques viram <strong>; o resto é texto puro (nada de HTML vindo da IA). */
 function ChatText({ text }: { text: string }) {
-  const parts = text.split(/(\*[^*\n]+\*)/g);
   return (
     <>
-      {parts.map((part, i) =>
-        /^\*[^*\n]+\*$/.test(part) ? (
-          <strong key={i}>{part.slice(1, -1)}</strong>
-        ) : (
-          <Fragment key={i}>{part}</Fragment>
-        ),
+      {chatSegments(text).map((part, i) =>
+        part.bold ? <strong key={i}>{part.text}</strong> : <Fragment key={i}>{part.text}</Fragment>,
       )}
     </>
   );
@@ -90,7 +90,8 @@ export function ChatThread({
                   {m.author === "assistente" ? "Assistente" : "Administrador"}
                 </p>
               )}
-              <ChatText text={m.body} />
+              {/* O que o usuário digitou aparece como digitou; só a resposta é formatada. */}
+              {fromUser ? m.body : <ChatText text={m.body} />}
               <p className="text-muted-foreground mt-1 text-right text-[10px]">
                 {formatTime(m.created_at)}
               </p>

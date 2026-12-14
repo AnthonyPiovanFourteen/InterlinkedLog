@@ -376,6 +376,10 @@ class SupportToolbox
         if (! $quotation || $quotation->companyId !== $conversation->companyId) {
             throw new DomainException('Cotação não encontrada');
         }
+        // Já no primeiro passo: não faz o usuário confirmar o que vai ser recusado.
+        if ($quotation->status !== Quotation::STATUS_VALID) {
+            throw new DomainException('Cotação não está mais válida — faça uma nova cotação');
+        }
         if (! in_array($carrierId, array_column($quotation->results, 'carrier_id'), true)) {
             throw new DomainException('Transportadora não está entre as opções desta cotação');
         }

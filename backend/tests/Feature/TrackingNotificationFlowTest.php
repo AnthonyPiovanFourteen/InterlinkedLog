@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AppNotification;
 use App\Models\Contract;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 
@@ -89,6 +90,24 @@ class TrackingNotificationFlowTest extends ApiTestCase
         $this->get('/api/v1/tracking/'.$this->contract->id.'/pod', $this->authHeaders())
             ->assertOk()
             ->assertDownload('comprovante.pdf');
+    }
+
+    public function test_pod_delivered_event_uses_brazil_wall_clock_at_night(): void
+    {
+        // 01:30 UTC = 22:30 do dia anterior em Brasília.
+        $utc = Carbon::today('UTC')->setTime(1, 30);
+        $this->travelTo($utc);
+
+        $this->post('/api/v1/tracking/'.$this->contract->id.'/pod', [
+            'file' => UploadedFile::fake()->create('comprovante.pdf', 20, 'application/pdf'),
+        ], $this->authHeaders())->assertOk();
+
+        $this->assertDatabaseHas('tracking_events', [
+            'contract_id' => $this->contract->id,
+            'title' => 'Entregue',
+            'date' => $utc->copy()->subDay()->toDateString(),
+            'time' => '22:30',
+        ]);
     }
 
     public function test_invalid_pod_file_is_rejected(): void

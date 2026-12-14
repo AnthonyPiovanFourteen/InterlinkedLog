@@ -10,6 +10,38 @@ mais nova. Cada bloco terminou com a suíte verde e foi revisado antes do seguin
 
 ---
 
+## Fuso de Brasília, validade da cotação e formatação do chat
+
+*2026-12-14*
+
+- **Horário de Brasília nos dados que aparecem como estão:** o backend continua
+  em UTC (`created_at` e afins), mas eventos de rastreio criados pelo servidor
+  ("Coleta Agendada" ao contratar, "Entregue" ao anexar o comprovante), validade
+  da cotação, números `COT-`/`SC-` e as datas do PDF da solicitação de coleta
+  usam `config('app.local_timezone')` (`APP_LOCAL_TIMEZONE`, padrão
+  `America/Sao_Paulo`). Antes, uma contratação às 19h aparecia como 22h, e depois
+  das 21h tudo saía com a data do dia seguinte. A tela de Rastreamento também
+  mandava a data do evento manual em UTC (`toISOString()`); agora manda a local.
+- **Cotação vencida expira sozinha:** `EXPIRADA` existia mas nunca era aplicada —
+  cotação com `valid_until` no passado seguia "Válida" e podia ser contratada. O
+  repositório calcula o status na leitura (`Quotation::statusOn()`), então lista,
+  filtros, painel, contratação e chat veem a mesma coisa sem depender de job. Ela
+  vale até o fim do dia de `valid_until` em Brasília. Contratar devolve `422`; o
+  chat recusa já no primeiro passo, sem pedir confirmação.
+- **Chat:** respostas da IA com Markdown (`**negrito**`, crases, cercas de código,
+  "* " de lista) aparecem sem asterisco nem crase soltos; "2 * 3" não vira
+  negrito. O texto do usuário aparece exatamente como foi digitado.
+- **Contratar pela tela:** o "Confirmar contratação" fecha quando a cotação deixa
+  de aceitar contratação (contratada agora ou recusada pelo servidor).
+- 11 testes novos no backend (382 na suíte, verdes com o relógio em cinco horários
+  do dia) e 9 no frontend (63).
+
+**Deploy:** sem migration. Reconstruir backend, worker e scheduler
+(`docker compose up --build -d`) — o worker é quem contrata pelo chat. Eventos e
+cotações gravados antes continuam com a data e hora antigas.
+
+---
+
 ## Autenticação por cookie e importação CSV (Fase 4.7)
 
 *2026-12-14*
